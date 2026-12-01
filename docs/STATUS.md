@@ -1,6 +1,6 @@
 # Status (as of 2026-11-20)
 
-> **Forum pin fix (2026-12-01):** Discord now refuses a second pinned post in a forum (400 `30047`) instead of swapping it, so the Sunday weekly pin failed on 2026-11-23 and 11-30. The bot now unpins last week's post before pinning (`filmbuffs/pins.py`).
+> **Forum pin fix (2026-12-01):** Discord now refuses a second pinned post in a forum (400 `30047`) instead of swapping it, so the weekly watch-week pin failed (seen twice, latest 2026-11-30 00:00 CT). The bot now unpins last week's post before pinning (`filmbuffs/pins.py`).
 
 > **Welcome buttons (2026-11-20):** `#welcome` has 🔗 **Link Letterboxd** and 📦 **Sync History** (modals, no typing commands), 🔔 **Weekly Ping** (Group Ping removed: group pings stay on each group's board), and a 🔔 Notifications section. See "Welcome buttons" at the end.
 
