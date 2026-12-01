@@ -30,6 +30,10 @@ class HistThread(FakeThread):
         self.deleted = False
         self.flags = SimpleNamespace(pinned=pinned)
 
+        async def active_threads():
+            return []
+        self.guild = SimpleNamespace(active_threads=active_threads)
+
     def history(self, limit=None, oldest_first=True):
         async def gen():
             for m in list(self.history_msgs):

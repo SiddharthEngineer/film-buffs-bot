@@ -37,6 +37,7 @@ import discord
 from .db import utcnow
 from .movies import truncate
 from .names import member_name
+from .pins import pin_post
 from .pool import (ELIGIBLE, LABEL_LIMIT, MAX_BALLOT, RankedTrack, display, option_label,  # noqa: F401
                    ordinal, shared_lock)
 
@@ -692,17 +693,15 @@ class WeeklyService(RankedTrack):
     # watch week ------------------------------------------------------------
     async def start_watch(self, row, now: datetime) -> None:
         """Pin the week's movie in #pre-watch and its post-watch discussion in
-        #post-watch. A forum has one pinned post, so this replaces
-        last week's pins."""
+        #post-watch. A forum has one pinned post, so this unpins last week's
+        first (Discord now refuses a second pin instead of swapping)."""
         tmdb_id = row["winner_tmdb_id"]
         post = await self.bot.movies.find_post(tmdb_id) if tmdb_id else None
         if post is not None:
-            await self._safe(post.edit(archived=False, pinned=True, reason="This week's movie"),
-                             "pin #pre-watch post")
+            await self._safe(pin_post(post, "This week's movie"), "pin #pre-watch post")
             try:
                 spoiler, _ = await self.bot.spoilers.open(tmdb_id)
-                await self._safe(spoiler.edit(archived=False, pinned=True,
-                                              reason="This week's movie"), "pin post-watch post")
+                await self._safe(pin_post(spoiler, "This week's movie"), "pin post-watch post")
             except LookupError:
                 pass
         await self.bot.db.update_week(row["week_start"], pinned_at=utcnow())

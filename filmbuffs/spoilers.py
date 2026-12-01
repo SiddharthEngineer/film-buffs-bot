@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from .movies import EMBED_COLOR, truncate
+from .pins import pin_post
 from .tags import post_watch_tag_keys
 from .tmdb import TMDBError
 
@@ -511,7 +512,7 @@ class SpoilerService:
                 await old.delete(reason="Recreated without the title-change notice")
         await db.set_meta(REBUILD_OLD_KEY, None)
         if pinned:
-            await new.edit(pinned=True, reason="This week's movie")
+            await pin_post(new, "This week's movie")
         await self.retag(tmdb_id)
         try:
             await self.bot.movies.update_card(tmdb_id)
