@@ -55,41 +55,35 @@ def info_sections(ch: Ref, cmd: Ref, poll_minutes: float,
             "",
             "**Results.** The vote closes **Sunday at 11:59 PM CT**. The winner is announced "
             "in " + ch("watch_log") + " (pinging @Weekly Pings), gets a server event, and is "
-            "pinned in " + ch("movies") + " and " + ch("movie_spoilers") + " for its watch "
+            "pinned in " + ch("movies") + " for its watch "
             "week (Monday to Sunday). If nobody nominated or voted, the week is skipped. "
             + cmd("schedule") + " shows this and next week at a glance.",
         ])),
         ("🍿 Movie posts", "\n".join([
-            "Every movie has **two** posts, made by the bot from TMDB:",
-            "• " + ch("movies") + " is **spoiler-free**: trailers, hype, first impressions.",
-            "• " + ch("movie_spoilers") + " is for after you've watched it: reviews and hot "
-            "takes. Each post links to the other.",
+            "Every movie has **one** post in " + ch("movies") + ", made by the bot from TMDB: "
+            "trailers, hype, reviews and hot takes all go there. **Spoilers are fair game**, "
+            "so read posts for films you haven't seen at your own risk.",
             "**Tags:** 📋 Backlog (not watched together yet), ⏭️ Up Next (this or next week's "
             "pick), ✅ Watched (together), 👤 Watched (solo) (someone logged it on Letterboxd), "
             "plus genres. 🎟️ In Theaters and 📺 Streaming are for new films only, checked "
-            "against TMDB (US) every morning. Post-watch posts get 📓 Reviews once a review "
+            "against TMDB (US) every morning. 📓 Reviews marks posts with a Letterboxd review "
             "is posted there.",
-            cmd("addmovie") + " adds a movie's posts without nominating it. Spoiled something "
-            "in " + ch("movies") + "? Right-click (long-press on mobile) the message → "
-            "**Apps → Mark as spoiler** moves it to the post-watch post, under its author's "
-            "name.",
+            cmd("addmovie") + " adds a movie's post without nominating it.",
         ])),
         ("📒 Letterboxd", "\n".join([
             "**Link** your account with **🔗 Link Letterboxd** in " + ch("welcome") + " (or "
             + cmd("letterboxd link") + ") and your username; "
             "it's what connects you to Letterboxd. The bot reads your **public diary** about "
-            f"every {poll_minutes:g} minutes. Each new diary entry shows up in three places: "
-            "a line in " + ch("letterboxd_feed") + ", a spoiler-free \"logged this\" note "
-            "on the movie's " + ch("movies") + " post, and your rating, ♥, rewatch and review "
-            "in its " + ch("movie_spoilers") + " post (the only place ratings and reviews "
-            "appear). A film with no posts gets them (as Watched (solo)). Adding a review to an "
+            f"every {poll_minutes:g} minutes. Each new diary entry posts your rating, ♥, rewatch "
+            "and review in the movie's " + ch("movies") + " post. A film with no post gets "
+            "one (as Watched (solo)). Adding a review to an "
             "entry later updates the same message. Lists aren't posted, and entries from "
             "before you linked aren't either. " + cmd("letterboxd unlink") + " stops it.",
             "",
             "**Sync** (optional): **📦 Sync History** in " + ch("welcome") + " (or "
             + cmd("letterboxd sync") + ") takes your Letterboxd export "
             "zip (Letterboxd → Settings → Data → Export your data) and brings in your whole "
-            "history: older entries are stored, reviews are posted in post-watch posts, films "
+            "history: older entries are stored, reviews are posted in movie posts, films "
             "you logged or want to watch get posts, and entries you edited or deleted on "
             "Letterboxd are updated or removed here. It shows a preview first and changes "
             "nothing until you press **Apply**. The export must be from the account you linked.",

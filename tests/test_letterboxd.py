@@ -1,4 +1,4 @@
-"""Phase 4: Letterboxd feed parsing, spoiler-free wording, and the posting flow."""
+"""Phase 4: Letterboxd feed parsing, wording, and the posting flow."""
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -9,8 +9,8 @@ import pytest
 from filmbuffs import letterboxd as lbmod
 from filmbuffs.db import Database
 from filmbuffs.letterboxd import (AlreadyLinked, FeedResult, LetterboxdService, feed_line,
-                                  movies_note, normalize_username, parse_feed,
-                                  pick_tmdb_match, review_to_markdown, spoiler_embed, stars)
+                                  normalize_username, parse_feed,
+                                  pick_tmdb_match, review_to_markdown, entry_embed, stars)
 
 # Synthetic feed in Letterboxd's real format (checked against live feeds 2026-11-11).
 ITEM = """<item><title>{title}</title><link>https://letterboxd.com/sam/film/{slug}/</link>
@@ -70,7 +70,7 @@ def test_parse_feed_skips_lists_and_reads_fields():
 
 def test_review_markdown():
     md = review_to_markdown(REVIEW_HTML)
-    assert "may contain spoilers" not in md          # warning is noise in a spoiler post
+    assert "may contain spoilers" not in md          # the warning is noise
     assert "**stairs**" in md and "& the \\*rain\\*." in md   # member text is escaped
     assert "\nSecond line." in md
     assert "[this](https://example.com/x)" in md
@@ -100,25 +100,22 @@ def test_tmdb_fallback_only_takes_unambiguous_exact_match():
     assert pick_tmdb_match(res, "Heat", 2001) is None
 
 
-def test_spoiler_free_texts_never_show_rating_or_review():
-    note = movies_note(7, "https://discord.com/channels/1/2/3", True, True)
+def test_feed_line_never_shows_rating_or_review():
     feed_msg = feed_line(7, "Parasite (2019)", "https://discord.com/channels/1/9")
-    for text in (note, feed_msg):
-        assert "★" not in text and "½" not in text and "♥" not in text
-        assert "ewatch" not in text
-    assert "<@7>" in note and "https://discord.com/channels/1/2/3" in note
+    assert "★" not in feed_msg and "½" not in feed_msg and "♥" not in feed_msg
+    assert "ewatch" not in feed_msg
     assert "Parasite (2019)" in feed_msg
 
 
-def test_spoiler_embed_has_full_detail_and_fits():
+def test_entry_embed_has_full_detail_and_fits():
     row = dict(film_title="Parasite", film_year=2019, rating=4.5, liked=1, rewatch=1,
                review_text="word " * 2000, letterboxd_url="https://letterboxd.com/sam/film/p/",
                username="sam", watched_date="2026-11-09")
-    e = spoiler_embed(row, "Sam", None)
+    e = entry_embed(row, "Sam", None)
     assert "★★★★½" in e.description and "♥" in e.description and "Rewatch" in e.description
     assert len(e.description) <= 4096 and "full review" in e.description
     assert e.footer.text == "Watched Nov 9, 2026"
-    unrated = spoiler_embed({**row, "rating": None, "liked": 0, "rewatch": 0,
+    unrated = entry_embed({**row, "rating": None, "liked": 0, "rewatch": 0,
                              "review_text": None}, "Sam", None)
     assert "No rating" in unrated.description
 
@@ -189,18 +186,10 @@ class FakeMovies:
                                    genre_tags=[], added_by=added_by, pitch=None, source=source)
         return ch, True
 
+    async def find_post(self, tmdb_id):
+        return self.posts.get(tmdb_id)
 
-class FakeSpoilers:
-    def __init__(self, db):
-        self.db, self.posts = db, {}
-
-    async def open(self, tmdb_id):
-        if tmdb_id not in self.posts:
-            self.posts[tmdb_id] = FakeChannel(9000 + tmdb_id)
-            await self.db.set_spoiler_post(tmdb_id, self.posts[tmdb_id].id, 1)
-        return self.posts[tmdb_id], True
-
-    async def retag(self, tmdb_id):
+    async def retag(self, tmdb_id, **kw):
         self.retags = getattr(self, "retags", []) + [tmdb_id]
 
 
@@ -230,7 +219,7 @@ async def make_service(tmp_path, feeds, member=MEMBER):
     async def fetch_channel(cid):
         raise discord.NotFound(SimpleNamespace(status=404, reason="x"), "gone")
     bot.fetch_channel = fetch_channel
-    bot.movies, bot.spoilers = FakeMovies(db), FakeSpoilers(db)
+    bot.movies = FakeMovies(db)
     svc = LetterboxdService(bot)
 
     async def fake_fetch(username, link=None):
@@ -274,7 +263,7 @@ def test_link_marks_existing_entries_seen_and_posts_nothing(tmp_path):
     asyncio.run(closing(run))
 
 
-def test_new_entries_post_three_messages_in_order_once(tmp_path):
+def test_new_entries_post_two_messages_in_order_once(tmp_path):
     async def run():
         feeds = {"sam": feed(item("letterboxd-watch-1"))}
         svc, bot, feed_ch, db = await make_service(tmp_path, feeds)
@@ -290,12 +279,9 @@ def test_new_entries_post_three_messages_in_order_once(tmp_path):
 
         # Auto-created posts start as Watched (solo), added by the member.
         assert bot.movies.created == [(496243, "watched_solo", 42), (27205, "watched_solo", 42)]
-        spoiler = bot.spoilers.posts[27205].sent
-        assert len(spoiler) == 1 and "Loved the ending." in spoiler[0].embed.description
-        assert "★★★★½" in spoiler[0].embed.description
-        note = bot.movies.posts[27205].sent
-        assert len(note) == 1 and spoiler[0].jump_url in note[0].content
-        assert "★" not in note[0].content and "Loved" not in note[0].content
+        sent = bot.movies.posts[27205].sent
+        assert len(sent) == 1 and "Loved the ending." in sent[0].embed.description
+        assert "★★★★½" in sent[0].embed.description
         # Feed lines in logging order.
         assert [m.content for m in feed_ch.sent] == [
             feed_line(42, "Film 496243 (2019)", bot.movies.posts[496243].jump_url),
@@ -312,20 +298,16 @@ def test_review_added_to_a_logged_entry_updates_it_instead_of_logging_again(tmp_
         await svc.link(42, "sam")
         feeds["sam"] = feed(item("letterboxd-watch-5", rating="3"))
         assert await svc.poll_user(42) == 1
-        embed_msg = bot.spoilers.posts[496243].sent[0]
-        note = bot.movies.posts[496243].sent[0]
-        assert "Their rating is" in note.content
+        embed_msg = bot.movies.posts[496243].sent[0]
         # A review is added to that same diary entry: review-5 appears next to watch-5.
         feeds["sam"] = feed(item("letterboxd-review-5", rating="3.5",
                                  desc="<p>Grew on me.</p>"), item("letterboxd-watch-5", rating="3"))
         assert await svc.poll_user(42) == 0
         assert await svc.poll_user(42) == 0
         # Same messages, edited in place; nothing new posted anywhere.
-        assert len(bot.spoilers.posts[496243].sent) == 1 and len(feed_ch.sent) == 1
-        assert len(bot.movies.posts[496243].sent) == 1
+        assert len(bot.movies.posts[496243].sent) == 1 and len(feed_ch.sent) == 1
         assert "Grew on me." in embed_msg.embed.description and "★★★½" in embed_msg.embed.description
-        assert "Their rating and review are" in note.content
-        assert bot.spoilers.posts[496243].edits == [embed_msg.id]
+        assert bot.movies.posts[496243].edits == [embed_msg.id]
         row = await db.get_entry("letterboxd-watch-5")
         assert row["kind"] == "review" and row["rating"] == 3.5 and row["state"] == "posted"
         merged = await db.get_entry("letterboxd-review-5")
@@ -357,8 +339,7 @@ def test_failure_mid_way_resumes_without_duplicates(tmp_path):
         row = await db.get_entry("letterboxd-watch-1")
         assert row["state"] == "pending" and row["attempts"] == 1 and row["error"]
         assert await svc.poll_user(42) == 1
-        assert len(bot.spoilers.posts[496243].sent) == 1         # not re-sent
-        assert len(bot.movies.posts[496243].sent) == 1
+        assert len(bot.movies.posts[496243].sent) == 1           # not re-sent
         assert len(feed_ch.sent) == 1
     asyncio.run(closing(run))
 

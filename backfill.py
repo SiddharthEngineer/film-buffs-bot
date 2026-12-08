@@ -8,10 +8,10 @@ of /letterboxd sync, for the owner).
 The member exports from Letterboxd → Settings → Data → Export your data.
 
 It runs the same full sync as /letterboxd sync (filmbuffs/sync.py):
-  • New rows are stored; reviews go into the movie's post-watch discussion
+  • New rows are stored; reviews go into the movie's #movies post
     ("imported from Letterboxd history"); films without a #movies post get one
-    (Watched (solo), or Backlog for watchlist films). Nothing is posted in
-    #movies or #letterboxd-feed.
+    (Watched (solo), or Backlog for watchlist films). No #letterboxd-feed
+    lines are posted.
   • Entries edited on Letterboxd are updated and the bot's embed edited in place.
   • Entries deleted on Letterboxd: the bot deletes its own messages for them and
     marks them removed (kept for stats).
@@ -45,7 +45,6 @@ from filmbuffs.config import Config
 from filmbuffs.db import Database
 from filmbuffs.letterboxd import LetterboxdService
 from filmbuffs.movies import MovieService
-from filmbuffs.spoilers import SpoilerService
 from filmbuffs.state import ROOT
 from filmbuffs.sync import (Filters, SyncPlan, apply_sync, build_sync_plan, change_lines,
                             fmt_duration, preview_lines)
@@ -125,7 +124,7 @@ def print_plan(plan: SyncPlan, unmatched_path: Path | None, who: str,
 
 
 class BackfillClient(discord.Client):
-    """Just enough of FilmBuffsBot for MovieService and SpoilerService."""
+    """Just enough of FilmBuffsBot for MovieService and LetterboxdService."""
 
     def __init__(self, config: Config, db: Database, tmdb: TMDB):
         super().__init__(intents=discord.Intents(guilds=True),
@@ -133,7 +132,6 @@ class BackfillClient(discord.Client):
         self.config, self.db, self.tmdb = config, db, tmdb
         self.movies = MovieService(self)
         self.availability = AvailabilityService(self)
-        self.spoilers = SpoilerService(self)
         self.letterboxd = LetterboxdService(self)
 
 

@@ -1,4 +1,5 @@
-"""Movie posts in the #pre-watch forum (spoiler-free). Shared by /addmovie, Letterboxd and backfill."""
+"""Movie posts in the #movies forum: one per film, with its info card, members'
+Letterboxd entries and the discussion. Shared by /addmovie, Letterboxd and backfill."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +13,7 @@ import discord
 from .availability import FIELD_NAME as WATCH_FIELD, JUSTWATCH_CREDIT, Availability, card_line
 from .cards import CARD_VERSION
 from .tags import compose_tag_keys, genre_tag_keys
-from .tmdb import Movie
+from .tmdb import Movie, TMDBError
 
 if TYPE_CHECKING:
     from .bot import FilmBuffsBot
@@ -20,34 +21,17 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 EMBED_COLOR = 0xE5A00D
-# Field added by the old (pre-3R) spoiler-line design; removed from cards on refresh.
-LEGACY_SPOILER_FIELD = "Spoiler line"
-# Last field on every info card: the no-spoilers reminder, linking the #post-watch post.
-REMINDER_NAME = "🚫 No spoilers in this post"
-# Field the pre-Phase 18 /addmovie and /nominate `pitch:` added; dropped on refresh.
-PITCH_NAME = "Pitch"
+# Fields older cards carry that are dropped on refresh: the pre-3R spoiler line,
+# the pre-Phase 18 `pitch:`, and the no-spoilers reminder that linked the
+# movie's #post-watch post (until the two forums merged).
+OLD_FIELDS = ("Spoiler line", "Pitch", "🚫 No spoilers in this post")
 
 
-def reminder_value(spoiler_url: str | None) -> str:
-    # Only missing for a moment while a new movie's #post-watch post is created.
-    text = "Already seen it? Discussion in #post-watch"
-    return f"[{text}]({spoiler_url})" if spoiler_url else f"{text}."
-
-
-def set_reminder(e: discord.Embed, spoiler_url: str | None) -> discord.Embed:
-    """Put the no-spoilers reminder last on the card (replacing any older copy)."""
+def set_availability(e: discord.Embed, av: Availability | None) -> discord.Embed:
+    """Put the "Where to watch (US)" field last (or drop it), and credit JustWatch
+    in the footer whenever the field is shown (TMDB's terms)."""
     for i in reversed([i for i, f in enumerate(e.fields)
-                       if f.name in (REMINDER_NAME, LEGACY_SPOILER_FIELD, PITCH_NAME)]):
-        e.remove_field(i)
-    e.add_field(name=REMINDER_NAME, value=reminder_value(spoiler_url), inline=False)
-    return e
-
-
-def set_availability(e: discord.Embed, av: Availability | None,
-                     spoiler_url: str | None = None) -> discord.Embed:
-    """Put the "Where to watch (US)" field just above the reminder (or drop it), and
-    credit JustWatch in the footer whenever the field is shown (TMDB's terms)."""
-    for i in reversed([i for i, f in enumerate(e.fields) if f.name == WATCH_FIELD]):
+                       if f.name == WATCH_FIELD or f.name in OLD_FIELDS]):
         e.remove_field(i)
     text = card_line(av)
     if text:
@@ -57,7 +41,7 @@ def set_availability(e: discord.Embed, av: Availability | None,
         e.set_footer(text=JUSTWATCH_CREDIT)
     else:
         e.remove_footer()
-    return set_reminder(e, spoiler_url)
+    return e
 
 
 def truncate(text: str, limit: int) -> str:
@@ -113,7 +97,7 @@ class MovieService:
     def forum(self) -> discord.ForumChannel:
         ch = self.bot.get_channel(self.bot.config.channels["movies"])
         if not isinstance(ch, discord.ForumChannel):
-            raise RuntimeError("#pre-watch forum not found")
+            raise RuntimeError("#movies forum not found")
         return ch
 
     async def find_post(self, tmdb_id: int) -> discord.Thread | None:
@@ -132,10 +116,15 @@ class MovieService:
                 return None
         return thread  # type: ignore[return-value]
 
-    def applied_tags(self, status: str, flags: list[str], genres: list[str]) -> list[discord.ForumTag]:
-        keys = compose_tag_keys(status, flags, genres, self.bot.config.max_genre_tags)
+    def applied_tags(self, status: str, flags: list[str], genres: list[str],
+                     has_reviews: bool = False) -> list[discord.ForumTag]:
+        keys = compose_tag_keys(status, flags, genres, self.bot.config.max_genre_tags,
+                                has_reviews)
         tags = []
         for k in keys:
+            if k not in self.bot.config.tags:
+                log.error("Forum tag %s isn't in server.yaml", k)
+                continue
             tag = self.forum.get_tag(self.bot.config.tags[k].id)
             if tag is not None:
                 tags.append(tag)
@@ -146,22 +135,7 @@ class MovieService:
 
     async def ensure_post(self, movie: Movie, *, added_by: discord.abc.User | int | None,
                           status: str, source: str) -> tuple[discord.Thread, bool]:
-        """Return (post, created). Creates the post if the movie has none yet, and
-        its #post-watch post right after (Phase 18: every movie has both)."""
-        thread, created = await self._ensure_post(movie, added_by=added_by, status=status,
-                                                  source=source)
-        if created:
-            spoilers = getattr(self.bot, "spoilers", None)
-            if spoilers is not None:
-                try:
-                    await spoilers.open(movie.id)   # also links it on the card
-                except (discord.HTTPException, LookupError, RuntimeError):
-                    # The startup backfill (create_missing_posts) retries it.
-                    log.exception("Could not create the #post-watch post for TMDB %s", movie.id)
-        return thread, created
-
-    async def _ensure_post(self, movie: Movie, *, added_by: discord.abc.User | int | None,
-                           status: str, source: str) -> tuple[discord.Thread, bool]:
+        """Return (post, created). Creates the post if the movie has none yet."""
         async with self._locks[movie.id]:
             existing = await self.find_post(movie.id)
             if existing is not None:
@@ -197,44 +171,59 @@ class MovieService:
                      thread.id, movie.id, movie.display, source)
             return thread, True
 
-    async def retag(self, tmdb_id: int) -> None:
-        """Re-apply tags from the DB row (after a status or flag change)."""
+    async def retag(self, tmdb_id: int, *, keep_archived: bool = False) -> None:
+        """Re-apply tags from the DB row (after a status or flag change, or a
+        Letterboxd review being posted or removed)."""
         row = await self.bot.db.get_movie(tmdb_id)
         thread = await self.find_post(tmdb_id)
         if row is None or thread is None:
             return
         tags = self.applied_tags(row["status"], json.loads(row["flags"]),
-                                 json.loads(row["genre_tags"]))
+                                 json.loads(row["genre_tags"]),
+                                 await self.bot.db.has_posted_review(tmdb_id))
         if {t.id for t in tags} == {t.id for t in thread.applied_tags}:
             return
         # Archived posts must be un-archived in the same edit, or Discord refuses it.
-        extra = {"archived": False} if thread.archived else {}
-        await thread.edit(applied_tags=tags, reason="Movie status change", **extra)
-
-    def spoiler_url(self, row) -> str | None:
-        if not row["spoiler_thread_id"]:
-            return None
-        return f"https://discord.com/channels/{self.bot.config.guild_id}/{row['spoiler_thread_id']}"
+        was_archived = thread.archived
+        extra = {"archived": False} if was_archived else {}
+        await thread.edit(applied_tags=tags, reason="Movie tags", **extra)
+        if was_archived and keep_archived:
+            # Bulk refreshes would otherwise un-archive every post at once
+            # (active-thread cap, DISCORD_NOTES).
+            await thread.edit(archived=True, reason="Movie tags updated")
 
     async def update_card(self, tmdb_id: int) -> None:
-        """Re-render the info card: where to watch, the no-spoilers reminder with
-        its #post-watch link (drops the old button and legacy fields)."""
+        """Re-render the info card: added by, where to watch (drops the old
+        button and legacy fields). A starter that isn't an info card yet (a
+        former #post-watch post, whose starter was a spoiler warning) gets a
+        fresh card built from TMDB; raises TMDBError if TMDB can't be reached."""
         row = await self.bot.db.get_movie(tmdb_id)
         thread = await self.find_post(tmdb_id)
         if row is None or thread is None:
             return
-        was_archived = thread.archived
-        if was_archived:
-            await thread.edit(archived=False, reason="Updating the movie's info card")
         starter = await thread.fetch_message(row["starter_message_id"])
+        av = Availability.from_json(row["availability"])
         kwargs: dict = {"view": None}   # removes the pre-Phase 18 button
-        if starter.embeds:
+        if starter.embeds and starter.embeds[0].title:
             e = starter.embeds[0]
             if row["added_by"]:
                 from .names import member_name
                 set_added_by(e, await member_name(self.bot, row["added_by"]))
-            kwargs["embed"] = set_availability(e, Availability.from_json(row["availability"]),
-                                               self.spoiler_url(row))
+            kwargs["embed"] = set_availability(e, av)
+        else:
+            movie = await self.bot.tmdb.movie(tmdb_id)
+            if movie is None:
+                raise TMDBError(f"TMDB has no movie {tmdb_id}")
+            shown = None
+            if row["added_by"]:
+                from .names import member_name
+                shown = await member_name(self.bot, row["added_by"])
+            kwargs["embed"] = build_embed(movie, shown, av)
+            kwargs["content"] = None
+            kwargs["allowed_mentions"] = discord.AllowedMentions.none()
+        was_archived = thread.archived
+        if was_archived:
+            await thread.edit(archived=False, reason="Updating the movie's info card")
         await starter.edit(**kwargs)
         await self.bot.db.set_card_version(tmdb_id, CARD_VERSION)
         if was_archived:
@@ -250,8 +239,8 @@ class MovieService:
         for row in rows:
             try:
                 await self.update_card(row["tmdb_id"])
-                await self.retag(row["tmdb_id"])
-                await self.bot.spoilers.refresh_post(row)
-            except discord.HTTPException:
+                await self.retag(row["tmdb_id"], keep_archived=True)
+            except (discord.HTTPException, TMDBError):
+                # card_version isn't bumped, so it's tried again at the next start.
                 log.exception("Could not refresh the card for TMDB %s", row["tmdb_id"])
             await asyncio.sleep(1)   # gentle on rate limits for bulk edits

@@ -10,9 +10,9 @@ Phases 0–10, 5R, 12 and 12b are built and live (see [STATUS.md](STATUS.md)). P
 
 ## Guiding decisions (agreed with the owner)
 
-1. **`#movies` is always spoiler-free.** Spoilers live in a companion post per movie in the post-watch forum. No in-post spoiler line, no dividers. (2026-11-11: `#movie-spoilers` → `#post-watch-discussion`, the 🍿 Post-watch tag retired; `#movies` was briefly `#pre-watch-discussion` and is `#movies` again.)
+1. ~~**`#movies` is always spoiler-free.**~~ *Superseded 2026-12-08 (Phase 27): one `#movies` forum, spoilers allowed.* Spoilers live in a companion post per movie in the post-watch forum. No in-post spoiler line, no dividers. (2026-11-11: `#movie-spoilers` → `#post-watch-discussion`, the 🍿 Post-watch tag retired; `#movies` was briefly `#pre-watch-discussion` and is `#movies` again.)
 2. **Never reorder messages inside a post.** No repost-at-the-bottom tricks.
-3. **Star ratings are spoilers.** So are liked ♥, rewatch flags and review text. The spoiler-free side may only say *that* someone logged a film ("Siddharth logged this on Letterboxd"), never how they rated it.
+3. ~~**Star ratings are spoilers.**~~ *Superseded 2026-12-08 (Phase 27): ratings and reviews go straight into the `#movies` post.* So are liked ♥, rewatch flags and review text. The spoiler-free side may only say *that* someone logged a film ("Siddharth logged this on Letterboxd"), never how they rated it.
 4. **Letterboxd is the source of truth for who watched what.** Nobody logs watches in Discord; the bot pulls from Letterboxd.
 5. **SQLite tracks everything** (movies, Letterboxd entries with full detail, weekly picks, votes) so engagement stats can be built later.
 6. Prefer native Discord features (forum tags, polls, scheduled events, context menus, buttons). If something is impossible or awkward in Discord's API, stop and propose the closest alternative instead of silently changing the design.
@@ -369,6 +369,9 @@ Owner (2026-11-20): `#watch-log` pick line says who nominated it, not "won 1–0
 ## Board buttons (built 2026-11-20; see STATUS.md)
 Owner (2026-11-20): "My nomination" → "Nominate", to the left of "Vote", so they're in order and consistent.
 
+## Phase 27: one `#movies` forum, no spoiler features (built 2026-12-08, not deployed; see STATUS.md)
+Owner: merge `#pre-watch` and `#post-watch`, drop every spoiler feature, delete `#pre-watch`, rename `#post-watch` → `#movies` in 🎬 Film Buffs, move `#letterboxd-feed` and `#ideas` to 🔧 Admin. Decided with the owner: drop the decade tags (19 of 20 tags); `#letterboxd-feed` and `#ideas` admins only.
+
 ## Phase 26: reminder cleanup, #watch-log placement, group #watch-log, OSU/Canton (built 2026-11-20; see STATUS.md)
 Owner (2026-11-20): delete the Phase 25 reminders from `#general` / `#chat` once each ballot closes; put `#watch-log` next to `#watch-planning`; give each group its own `#watch-log`; rename OSU to OSU/Canton with a 🏈 instead of 🎓.
 Chosen in the build: group picks, skips and clears move from the group's `#chat` to its new `#watch-log` (as the main `#watch-log` works); the group's roles are renamed with it (OSU/Canton, OSU/Canton Pings).
@@ -430,6 +433,8 @@ Owner (2026-11-13): each member's own stats stay **private**; **group-wide total
 - Off-machine backup copies (needs a destination from the owner).
 
 ## Open questions for the owner
+Answered 2026-12-08 (Phase 27): no spoiler separation; decade tags dropped; `#letterboxd-feed` and `#ideas` admins only.
+
 Answered 2026-11-11: no `.ics` feed; Mark as spoiler moves the message; a solo Letterboxd log keeps an existing post's tags; channels renamed to pre-/post-watch discussion and the Post-watch tag retired.
 
 Answered 2026-11-11: In Theaters / Streaming are set automatically (Phase 9); backups keep the newest 3.

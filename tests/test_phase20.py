@@ -117,12 +117,10 @@ def test_typed_idea_has_no_link_and_names_its_author(tmp_path):
 # ------------------------------------------------------------------ the commands
 
 def test_command_set():
-    from filmbuffs.cogs.spoilers import Spoilers
     from filmbuffs.cogs.weekly import Weekly
     names = {c.name for c in Weekly.__cog_app_commands__}
     assert {"nominate", "vote", "schedule", "watchlist"} <= names
     assert not {"nominations", "unnominate"} & names
-    assert not [c for c in Spoilers.__cog_app_commands__ if c.name == "spoiler"]
     nominate = next(c for c in Weekly.__cog_app_commands__ if c.name == "nominate")
     assert [p.name for p in nominate.parameters] == ["title"]
     assert not nominate.parameters[0].required
@@ -151,19 +149,18 @@ def test_every_description_fits_discord():
 
 # ------------------------------------------------------------------ Phase 21
 
-def test_here_film_finds_post_watch_posts_too(tmp_path):
+def test_here_film_finds_the_movie_post(tmp_path):
     from filmbuffs.vote_ui import here_film
 
     async def run():
         db, bot = await make(tmp_path)
-        await db.set_spoiler_post(2, 502, 602)
         out = []
-        for cid in (102, 502, 999, None):
+        for cid in (102, 999, None):
             out.append(await here_film(SimpleNamespace(client=bot, channel_id=cid)))
         await db.close()
         return out
-    pre, post, other, none = asyncio.run(run())
-    assert pre["tmdb_id"] == 2 and post["tmdb_id"] == 2 and other is None and none is None
+    post, other, none = asyncio.run(run())
+    assert post["tmdb_id"] == 2 and other is None and none is None
 
 
 def person(uid, name):

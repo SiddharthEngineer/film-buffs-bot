@@ -291,11 +291,13 @@ def test_names():
 def test_commands_only_channels():
     c = setup_server.load_config("server.yaml")
     chans = {ch["key"]: ch for cat in c["categories"] for ch in cat["channels"]}
-    for key in ("welcome", "watch_planning", "watch_log", "letterboxd_feed"):
+    for key in ("welcome", "watch_planning", "watch_log"):
         assert chans[key].get("preset") == "read_only", key
+    assert chans["letterboxd_feed"]["preset"] == "admin_only"       # Phase 27
     assert c["presets"]["read_only"]["@everyone"]["deny"][0] == "send_messages"
     for key in ("general", "ideas"):
         assert "preset" not in chans[key]
+    assert "@everyone" not in chans["general"].get("overwrites", {})
     osu = chans["osu_watch_planning"]["overwrites"]["role:group_osu"]
     assert "send_messages" in osu["deny"] and "view_channel" in osu["allow"]
     assert "deny" not in chans["osu_chat"]["overwrites"]["role:group_osu"]

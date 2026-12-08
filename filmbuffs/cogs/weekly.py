@@ -219,7 +219,7 @@ class Weekly(commands.Cog):
             await send_private(interaction, text, view)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        # Everything /addmovie does: TMDB lookup, and a #pre-watch post if there's none.
+        # Everything /addmovie does: TMDB lookup, and a #movies post if there's none.
         movie, thread, created, err = await add_movie(self.bot, interaction.user, title,
                                                       source="nominate")
         if err:
@@ -338,7 +338,7 @@ class Weekly(commands.Cog):
             films = await db.watchlist_overlap([m.id], 1)
             whose = "Your" if m.id == caller_id else f"{m.display_name}'s"
             title = f"📋 {whose} watchlist: {plural(len(films))}"
-            head = "Linked titles have a post in #pre-watch."
+            head = "Linked titles have a post in #movies."
             lines = [f"• {film(f)}" for f in films]
         elif k == 2:
             films = await db.watchlist_overlap([m.id for m in people], 2)

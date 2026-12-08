@@ -1,8 +1,6 @@
-"""Phase 18: simpler server. #movies → #pre-watch, the card links its #post-watch
-post in text (no button), every movie gets both posts, no pitches,
-retire_managed: for channels and categories the setup script created."""
+"""Phase 18: simpler server, retire_managed: for channels and categories the setup
+script created. Phase 27: one #movies forum (info cards, layout)."""
 import asyncio
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,120 +8,94 @@ import discord
 import pytest
 
 import setup_server
-from filmbuffs import spoilers as spoilers_mod
+from filmbuffs.cards import CARD_VERSION
 from filmbuffs.db import Database
-from filmbuffs.movies import REMINDER_NAME, MovieService
+from filmbuffs.movies import MovieService
 from filmbuffs.state import State
-from tests.test_spoiler_posts import FakeBot, FakeService, FakeStarter, FakeThread, MOVIES
-
-
-@pytest.fixture(autouse=True)
-def fast_sleep(monkeypatch):
-    real = asyncio.sleep
-
-    async def quick(_delay, *a, **kw):
-        await real(0)
-    monkeypatch.setattr(spoilers_mod.asyncio, "sleep", quick)
+from filmbuffs.tmdb import Movie, TMDBError
 
 
 async def add(db, tmdb_id, thread_id, title):
     await db.insert_movie(tmdb_id=tmdb_id, thread_id=thread_id, starter_message_id=thread_id,
                           title=title, year=2001, status="backlog", flags=[], genre_tags=[],
-                          added_by=1, pitch=None, source="addmovie")
+                          added_by=None, pitch=None, source="addmovie")
 
 
-# ------------------------------------------------------------- post-watch backfill
+class FakeStarter:
+    def __init__(self, mid, embeds=(), content=None):
+        self.id, self.embeds, self.content, self.edits = mid, list(embeds), content, []
 
-def test_create_missing_posts_oldest_first_and_only_once(tmp_path):
-    async def run():
-        db = Database(tmp_path / "t.db")
-        await db.connect()
-        await add(db, 1, 600, "Newer")
-        await add(db, 2, 500, "Older")
-        await add(db, 3, 700, "Has one")
-        await add(db, 4, 800, "Pre-watch post gone")
-        posts = {i: FakeThread(t, MOVIES) for i, t in ((1, 600), (2, 500), (3, 700))}
-        svc = FakeService(FakeBot(db, posts))
-        await svc.open(3)                       # already has its post-watch post
-        await svc.create_missing_posts()
-        made = svc.created
-        await svc.create_missing_posts()        # nothing left to do
-        rows = {i: await db.get_movie(i) for i in (1, 2, 3, 4)}
-        await db.close()
-        return svc, made, rows
-    svc, made, rows = asyncio.run(run())
-    assert made == 3 and svc.created == 3
-    # Oldest #pre-watch post first: Older (500) before Newer (600).
-    assert rows[2]["spoiler_thread_id"] < rows[1]["spoiler_thread_id"]
-    assert rows[4]["spoiler_thread_id"] is None
-    assert svc.bot.movies.cards == [3, 2, 1]   # each card relinked once
-    # Backfilled posts are archived (active-thread cap); the one opened by hand isn't.
-    archived = [t.archived for t in sorted(svc.bot.threads.values(), key=lambda t: t.id)]
-    assert archived == [False, True, True]
+    async def edit(self, **kw):
+        self.edits.append(kw)
 
 
-# ------------------------------------------------------------- MovieService
+class FakeThread:
+    def __init__(self, tid, starter):
+        self.id, self.starter, self.archived, self.edits = tid, starter, True, []
 
-class Movies(MovieService):
-    def __init__(self, bot, created):
-        super().__init__(bot)
-        self._created = created
+    async def edit(self, **kw):
+        self.edits.append(kw)
+        self.archived = kw.get("archived", self.archived)
 
-    async def _ensure_post(self, movie, *, added_by, status, source):
-        return SimpleNamespace(id=1), self._created
-
-
-class Spoilers:
-    def __init__(self, fail=False):
-        self.opened, self.fail = [], fail
-
-    async def open(self, tmdb_id):
-        self.opened.append(tmdb_id)
-        if self.fail:
-            raise discord.HTTPException(SimpleNamespace(status=500, reason="x"), "boom")
-        return SimpleNamespace(id=2), True
+    async def fetch_message(self, mid):
+        assert mid == self.starter.id
+        return self.starter
 
 
-@pytest.mark.parametrize("created,fail,opened", [(True, False, [7]), (False, False, []),
-                                                 (True, True, [7])])
-def test_new_post_gets_its_post_watch_post(created, fail, opened):
-    bot = SimpleNamespace(spoilers=Spoilers(fail))
-    svc = Movies(bot, created)
-    thread, was_created = asyncio.run(svc.ensure_post(SimpleNamespace(id=7), added_by=1,
-                                                      status="backlog", source="t"))
-    assert was_created is created and bot.spoilers.opened == opened   # a failure isn't raised
+class FakeTMDB:
+    def __init__(self, movie):
+        self._movie = movie
+
+    async def movie(self, tmdb_id):
+        return self._movie
 
 
-def test_update_card_links_post_watch_and_drops_button(tmp_path):
-    async def run():
-        db = Database(tmp_path / "t.db")
-        await db.connect()
-        await add(db, 9, 900, "Film")
-        await db.set_spoiler_post(9, 4242, 4243)
-        thread = FakeThread(900, MOVIES)
-        thread.archived = True
-        e = discord.Embed(title="Film (2001)")
-        e.add_field(name="Pitch", value="old pitch")
-        e.add_field(name=REMINDER_NAME, value="… **🔓 Post-watch discussion** (button below).")
-        thread.messages[900] = starter = FakeStarter(900, embeds=[e])
-        bot = SimpleNamespace(db=db, config=SimpleNamespace(guild_id=1))
-        svc = MovieService(bot)
+async def card_update(tmp_path, starter, movie=None):
+    db = Database(tmp_path / "t.db")
+    await db.connect()
+    await add(db, 9, 900, "Film")
+    thread = FakeThread(900, starter)
+    svc = MovieService(SimpleNamespace(db=db, tmdb=FakeTMDB(movie),
+                                       config=SimpleNamespace(guild_id=1)))
 
-        async def find_post(_):
-            return thread
-        svc.find_post = find_post
+    async def find_post(_):
+        return thread
+    svc.find_post = find_post
+    try:
         await svc.update_card(9)
-        row = await db.get_movie(9)
+        return thread, await db.get_movie(9)
+    finally:
         await db.close()
-        return starter, row, thread
-    starter, row, thread = asyncio.run(run())
-    assert [e.get("archived") for e in thread.edits] == [False, True]   # put back
+
+
+# ------------------------------------------------------------- info cards (Phase 27)
+
+def test_update_card_drops_old_fields_and_button(tmp_path):
+    e = discord.Embed(title="Film (2001)")
+    e.add_field(name="Pitch", value="old pitch")
+    e.add_field(name="🚫 No spoilers in this post", value="[Already seen it?](x)")
+    starter = FakeStarter(900, embeds=[e])
+    thread, row = asyncio.run(card_update(tmp_path, starter))
+    assert [k.get("archived") for k in thread.edits] == [False, True]   # put back
     (edit,) = starter.edits
-    assert edit["view"] is None
-    assert [f.name for f in edit["embed"].fields] == [REMINDER_NAME]
-    assert edit["embed"].fields[-1].value == (
-        "[Already seen it? Discussion in #post-watch](https://discord.com/channels/1/4242)")
-    assert row["card_version"] == 6
+    assert edit["view"] is None and edit["embed"].fields == []
+    assert row["card_version"] == CARD_VERSION
+
+
+def test_former_post_watch_starter_becomes_an_info_card(tmp_path):
+    starter = FakeStarter(900, content="⚠️ Spoilers ahead for **Film (2001)**")
+    movie = Movie(9, "Film", 2001, 100, "Plot", None, ["Drama"], ["Someone"])
+    thread, row = asyncio.run(card_update(tmp_path, starter, movie))
+    (edit,) = starter.edits
+    assert edit["content"] is None and edit["embed"].title.startswith("Film")
+    assert row["card_version"] == CARD_VERSION
+
+
+def test_former_post_watch_starter_without_tmdb_is_retried(tmp_path):
+    starter = FakeStarter(900, content="⚠️ Spoilers")
+    with pytest.raises(TMDBError):
+        asyncio.run(card_update(tmp_path, starter, None))
+    assert starter.edits == []
 
 
 # ------------------------------------------------------------- server.yaml
@@ -132,17 +104,16 @@ def test_layout():
     cfg = setup_server.load_config("server.yaml")
     layout = [(c["name"], [ch["name"] for ch in c["channels"]]) for c in cfg["categories"]]
     assert layout == [
-        ("🎬 Film Buffs", ["welcome", "general", "watch-planning", "watch-log", "Voice"]),
-        ("🍿 Movies", ["pre-watch", "post-watch"]),
-        ("📚 More", ["letterboxd-feed", "ideas"]),
+        ("🎬 Film Buffs", ["welcome", "general", "watch-planning", "watch-log", "Voice", "movies"]),
         ("🏈 OSU/Canton", ["watch-planning", "watch-log", "chat", "voice"]),
-        ("🔧 Admin", ["bot-logs"]),
+        ("🔧 Admin", ["bot-logs", "letterboxd-feed", "ideas"]),
     ]
     keys = {ch["key"] for c in cfg["categories"] for ch in c["channels"]}
-    assert {"movies", "movie_spoilers", "watch_party"} <= keys     # keys never change
+    assert {"movies", "watch_party"} <= keys and "movie_spoilers" not in keys
     assert [r["key"] for r in cfg["retire_managed"]] == [
         "channel:announcements", "channel:trailers", "channel:wrapped", "channel:discussions",
-        "category:chat", "category:planning", "category:voice"]
+        "category:chat", "category:planning", "category:voice",
+        "channel:pre_watch", "category:movies", "category:recap"]
     forum = next(ch for c in cfg["categories"] for ch in c["channels"] if ch["key"] == "movies")
     assert "button" not in forum["topic"] and "pitch" not in forum["topic"]
 

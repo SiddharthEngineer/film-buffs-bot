@@ -46,7 +46,7 @@ DIGITAL_TYPE = 4
 HOME_PROVIDER_KINDS = ("flatrate", "rent", "buy")
 MAX_PROVIDERS_SHOWN = 4
 
-# Card field (spoiler-free; sits just above the no-spoilers reminder).
+# Card field on the movie's info card.
 FIELD_NAME = "Where to watch (US)"
 JUSTWATCH_CREDIT = "Streaming data: JustWatch"
 

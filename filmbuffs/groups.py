@@ -11,7 +11,7 @@ owner and to Administrator roles; that can't be turned off.
 
 Everything a group does stays in its category: its own nomination pool, ballot,
 rankings and monthly vote. Nothing about it appears in the public channels, and
-its picks never change a film's tags or status in #pre-watch.
+its picks never change a film's tags or status in #movies.
 
 This module is pure (no discord.py) so setup_server.py and the bot share it.
 """

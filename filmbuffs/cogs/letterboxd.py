@@ -136,8 +136,8 @@ class Letterboxd(commands.Cog):
         self._read_watchlist_soon(uid, name)
         await interaction.followup.send(
             f"✅ Linked to **{name}**. From now on, new diary entries show up in "
-            f"{self._feed_mention()} and the movie's post (ratings and reviews go in its "
-            "post-watch discussion), and your public watchlist is read now and every day. "
+            f"{self._feed_mention()} and the movie's #movies post (with your rating and review), "
+            "and your public watchlist is read now and every day. "
             "Entries you logged before now aren't posted; "
             "**/letterboxd sync** with your export brings in your history.\n"
             f"-# Checked about every {self.bot.config.lb_poll_minutes:g} minutes. "
@@ -322,7 +322,7 @@ class Letterboxd(commands.Cog):
             self._syncing.discard(uid)
         lines = [f"✅ **Letterboxd sync done** ({export.username})"]
         bits = [(res.stored, "new rows stored"), (res.updated, "updated"),
-                (res.removed, "removed"), (res.posts_created, "#pre-watch posts created"),
+                (res.removed, "removed"), (res.posts_created, "#movies posts created"),
                 (res.reviews_posted, "reviews posted"), (res.embeds_edited, "embeds edited"),
                 (res.messages_deleted, "messages deleted")]
         lines.append(" · ".join(f"{n} {label}" for n, label in bits if n) or "Nothing to change.")

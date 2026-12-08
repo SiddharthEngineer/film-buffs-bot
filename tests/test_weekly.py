@@ -384,8 +384,6 @@ def test_pick_text_credits_the_nominator():
                     "-# The only nomination, so no vote.")
 
 
-def test_event_text_links_both_posts():
+def test_event_text_links_the_post():
     from filmbuffs.weekly import event_text
-    assert event_text("<#1>", "[W (2026)](a)", "<#2>", "[W (2026)](b)") == \
-        "<#1>: [W (2026)](a)\n<#2>: [W (2026)](b)"
-    assert event_text("<#1>", "[W (2026)](a)", "<#2>", None) == "<#1>: [W (2026)](a)"
+    assert event_text("<#1>", "[W (2026)](a)") == "<#1>: [W (2026)](a)"

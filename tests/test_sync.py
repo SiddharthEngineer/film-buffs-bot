@@ -91,21 +91,14 @@ class Client:
                                       genre_tags=[], added_by=added_by, pitch=None, source=source)
                 return ch, True
 
-        class Spoilers:
-            async def open(self, tid):
+            async def find_post(self, tid):
                 row = await db.get_movie(tid)
-                if row is None:
-                    raise LookupError(tid)
-                if row["spoiler_thread_id"]:
-                    return client.channels[row["spoiler_thread_id"]], False
-                ch = Chan(client, 9000 + tid)
-                await db.set_spoiler_post(tid, ch.id, 1)
-                return ch, True
+                return client.channels.get(row["thread_id"]) if row else None
 
-            async def retag(self, tid):
+            async def retag(self, tid, **kw):
                 pass
 
-        self.movies, self.spoilers = Movies(), Spoilers()
+        self.movies = Movies()
         self.letterboxd = LetterboxdService(self)
         member = SimpleNamespace(id=UID, display_name="Sam",
                                  display_avatar=SimpleNamespace(url="https://cdn/a.png"))
@@ -130,13 +123,11 @@ def no_sleep(monkeypatch):
 
 async def seed(db, client):
     """Before the first sync: the RSS poller saw Heat (baseline, with a review) and
-    posted a Parasite rewatch live (embed, #movies note, feed line)."""
-    await db.insert_movie(tmdb_id=496243, thread_id=500, starter_message_id=1, title="Parasite",
+    posted a Parasite rewatch live (embed in the #movies post, feed line)."""
+    await db.insert_movie(tmdb_id=496243, thread_id=600, starter_message_id=1, title="Parasite",
                           year=2019, status="backlog", flags=[], genre_tags=[], added_by=1,
                           pitch=None, source="addmovie")
-    movies_post = Chan(client, 500, archived=True)
-    spoiler_post = Chan(client, 600, archived=True)
-    await db.set_spoiler_post(496243, 600, 1)
+    post = Chan(client, 600, archived=True)
     base = dict(discord_user_id=UID, username="sam", source="rss", liked=0, rewatch=0,
                 letterboxd_url="https://letterboxd.com/sam/film/x/")
     await db.insert_entry(dict(base, guid="letterboxd-review-1", kind="review", tmdb_id=949,
@@ -147,10 +138,9 @@ async def seed(db, client):
                                film_title="Parasite", film_year=2019, watched_date="2025-06-10",
                                rating=5.0, state="posted",
                                published_at="2025-06-10T20:00:00+00:00"))
-    spoiler_post.add(999, embed="old embed")
-    movies_post.add(888, content="old note")
+    post.add(999, embed="old embed")
     client.feed.add(777, content="feed line")
-    await db.update_entry("letterboxd-watch-2", spoiler_message_id=999, movies_message_id=888,
+    await db.update_entry("letterboxd-watch-2", spoiler_message_id=999,
                           feed_message_id=777, embed_source="feed")
 
 
@@ -187,7 +177,7 @@ def test_first_sync_diff_and_rss_matching(tmp_path):
         assert c["watchlist_films"] == 1 and c["watchlist_added"] == 1
         text = "\n".join(preview_lines(p))
         assert "2 new · 2 changed" in text and "Unmatched on TMDB:** 1 films" in text
-        assert "3 #pre-watch posts to create (Watched (solo) 2, Backlog 1)" in text
+        assert "3 #movies posts to create (Watched (solo) 2, Backlog 1)" in text
     run(go)
 
 
@@ -207,17 +197,15 @@ def test_apply_then_resync_does_nothing(tmp_path):
         heat = await db.get_entry("letterboxd-review-1")
         assert heat["state"] == "imported" and heat["export_uri"] == "https://boxd.it/d3"
         assert heat["review_text"] == "Coffee shop scene." and heat["embed_source"] == "history"
-        embed = client.channels[9949].msgs[heat["spoiler_message_id"]].embed
+        embed = client.channels[5949].msgs[heat["spoiler_message_id"]].embed
         assert "Coffee shop scene." in embed.description and "imported" in embed.footer.text
-        # The live Parasite entry: embed and note edited in place (thread un-archived).
+        # The live Parasite entry: embed edited in place (thread un-archived).
         rw = await db.get_entry("letterboxd-watch-2")
         assert rw["liked"] == 1 and rw["rewatch"] == 1 and rw["updated_at"]
         post = client.channels[600]
         assert post.edits == [999] and not post.archived
         assert "♥" in post.msgs[999].embed.description
         assert "imported" not in post.msgs[999].embed.footer.text
-        assert client.channels[500].edits == [888]
-        assert "Their rating is" in client.channels[500].msgs[888].content
         assert len(client.feed.msgs) == 1                   # nothing new in the feed
         unmatched = await db.get_entry(f"export:{UID}:watch:https://boxd.it/d4")
         assert unmatched["state"] == "unmatched"
@@ -256,12 +244,12 @@ def test_edits_and_deletions_on_letterboxd(tmp_path):
         assert not p.reviews and not p.new_posts
 
         res = await apply_sync(client, p, via="test")
-        assert res.failed == 0 and res.embeds_edited == 1 and res.messages_deleted == 3
+        assert res.failed == 0 and res.embeds_edited == 1 and res.messages_deleted == 2
         # Edited in place: same message, new text; nothing reposted.
         assert para.msgs[d1_msg].embed.description.startswith("**★★★★★")
         assert "Even better" in para.msgs[d1_msg].embed.description
-        # The rewatch: all three bot messages gone, row kept as removed.
-        assert 999 not in para.msgs and 888 not in client.channels[500].msgs
+        # The rewatch: both bot messages gone, row kept as removed.
+        assert 999 not in para.msgs
         assert 777 not in client.feed.msgs
         assert len(para.msgs) == n_msgs - 1
         rw = await db.get_entry("letterboxd-watch-2")

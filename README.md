@@ -2,9 +2,9 @@
 
 A custom Discord bot plus an infrastructure-as-code setup script for **Film Buffs**, a private Discord server where a group of friends picks, watches and talks about movies.
 
-- **Movies** live as posts in the `#pre-watch` forum (key `movies`; was `#movies`), one per film, created by the bot from TMDB data.
+- **Movies** live as posts in the `#movies` forum (key `movies`), one per film, created by the bot from TMDB data. Spoilers are fair game there; there is no separate spoiler forum any more (`#pre-watch` and `#post-watch` were merged in Phase 27).
 - **Letterboxd** is where people log what they watch. The bot pulls those logs in and keeps everything in SQLite, so we can build engagement stats later.
-- **Spoilers** are kept out of `#pre-watch` entirely; each film gets a companion post in `#post-watch` (created together with its `#pre-watch` post; the two link to each other in text), tagged with its genres, its decade and 📓 Reviews once a Letterboxd review is posted there.
+- **Letterboxd reviews** are posted as embeds in the film's `#movies` post, which then gets the 📓 Reviews tag.
 - **Weekly movie**: each member has one nomination (`/nominate`); every eligible nominated film is on the ballot in `#watch-planning` (`/vote`). The 🎬 weekly vote is always open and closes Sunday night (ranked choice, instant runoff; rankings carry over week to week), then the watch week with a server event. Picks are announced in `#watch-planning`; opt-in `@Weekly Pings` pings with the 🔔 Pings button on the ballot; members with it who still need to act are @mentioned in `#general` at 9 AM CT on Thursday (no nomination yet) and Sunday (top 3 not ranked yet). Reactions on posts don't count as votes.
 - **Private groups** (`server.yaml` `groups:`): a role-gated category per group of friends (`#watch-planning`, `#watch-log`, `#chat`, `#voice`) with its own nominations and its own 🌙 monthly vote: it closes on the last day of the month before, the film is watched during its month and discussed in the group's `#voice` on the 1st. Its picks are announced in its `#watch-log`, pinging an opt-in `@<Group> Pings` role (🔔 Pings on its ballot). Nothing about a group shows outside its category; a group can pick any film it hasn't picked before.
 
@@ -27,11 +27,10 @@ filmbuffs/            the bot package (python -m filmbuffs)
   config.py           .env + server.yaml + IDs from the state DB
   db.py               SQLite schema + migrations (data/filmbuffs.db)
   tmdb.py             TMDB client: search, details, autocomplete
-  movies.py           movie posts in #pre-watch (create, embed, tags)
+  movies.py           movie posts in #movies (create, embed, tags)
   weekly.py           weekly pick: ballot, ranked vote (instant runoff), watch week
   vote_ui.py          the Vote button and the private ranking picker
   tags.py             which forum tags a post carries (5-tag limit)
-  spoilers.py         post-watch discussions (companion posts, Mark as spoiler)
   letterboxd.py       Letterboxd RSS: linking, polling, posting entries
   backfill.py         Letterboxd export parsing + TMDB title matching
   sync.py             full sync from a Letterboxd export (/letterboxd sync, backfill.py)
@@ -42,7 +41,7 @@ backfill.py           shell version of /letterboxd sync for the owner (dry run b
 setup_server.py       reconciles the Discord server to server.yaml
 filmbuffs/state.py    which Discord objects setup_server.py manages
 server.yaml           declared server layout (channels, perms, tags, messages)
-scripts/              one-off tools (check_connection.py)
+scripts/              one-off tools (check_connection.py, merge_movie_forums.py)
 deploy/               systemd unit
 tests/                pytest
 ```
@@ -71,7 +70,7 @@ As VPS administrator, provision the dedicated service account and private paths,
 
 `.env` needs `DISCORD_TOKEN`, `DISCORD_GUILD_ID` and `TMDB_API_KEY` (a TMDB v3 key or v4 read-access token both work).
 
-Discord application settings: **Message Content** and **Server Members** intents on (Server Members since Phase 19: ping roles for new members, names on bot pages), **Presence** off, Public Bot off. The bot won't log in if the code asks for Server Members and the portal has it off. Invite with scopes `bot applications.commands` and permissions integer `2832634816326736` (View Channels, Manage Channels, Manage Roles, Manage Threads, Send Messages, Send Messages in Threads, Manage Messages, Pin Messages, Manage Webhooks, Embed Links, Add Reactions, Read Message History, Send Polls, Create Events). Pin Messages (added in Phase 5; used for the forum pins) is a separate permission from Manage Messages now. Manage Roles is only there because Discord requires it to set channel permission overwrites.
+Discord application settings: **Message Content** and **Server Members** intents on (Server Members since Phase 19: ping roles for new members, names on bot pages), **Presence** off, Public Bot off. The bot won't log in if the code asks for Server Members and the portal has it off. Invite with scopes `bot applications.commands` and permissions integer `2832634816326736` (View Channels, Manage Channels, Manage Roles, Manage Threads, Send Messages, Send Messages in Threads, Manage Messages, Pin Messages, Manage Webhooks, Embed Links, Add Reactions, Read Message History, Send Polls, Create Events). Pin Messages (added in Phase 5; used for the forum pins) is a separate permission from Manage Messages now. Manage Roles is only there because Discord requires it to set channel permission overwrites. Since Phase 27 the bot no longer uses Manage Webhooks or Manage Messages (they were for Mark as spoiler); removing them is optional.
 
 Check the connection (read-only, from `/srv/film-buffs-bot`):
 
@@ -110,8 +109,8 @@ Dependencies live in `pyproject.toml` (locked in `uv.lock`); add one with `uv ad
 
 | Command | Where | What it does |
 |---|---|---|
-| `/addmovie title:<pick from list>` | any channel | Creates the movie's posts in `#pre-watch` and `#post-watch` (or links the existing one) without nominating it. Free text is rejected; pick from the autocomplete. |
-| `/nominate [title]` (or **📋 Nominate** on a board) | any channel | Privately shows your one nomination with buttons: **🔎 Nominate a film / Change nomination** (type a title, pick from the TMDB matches), **🎬 Nominate <film>** when you're inside that film's `#pre-watch` or `#post-watch` post, and **🗑️ Withdraw**. With `title:` (autocomplete) it nominates straight away. Nominating creates the film's posts if there are none (like `/addmovie`) and replaces your old nomination. In a private group's channels it uses that group's nominations. |
+| `/addmovie title:<pick from list>` | any channel | Creates the movie's `#movies` post (or links the existing one) without nominating it. Free text is rejected; pick from the autocomplete. |
+| `/nominate [title]` (or **📋 Nominate** on a board) | any channel | Privately shows your one nomination with buttons: **🔎 Nominate a film / Change nomination** (type a title, pick from the TMDB matches), **🎬 Nominate <film>** when you're inside that film's `#movies` post, and **🗑️ Withdraw**. With `title:` (autocomplete) it nominates straight away. Nominating creates the film's post if there is none (like `/addmovie`) and replaces your old nomination. In a private group's channels it uses that group's nominations. |
 | `/vote` (or **🗳️ Vote** on a board) | any channel | Opens the same private ranking picker as the board's Vote button for the open vote (in a group's channels: that group's monthly vote). |
 | **🗳️ Vote** on the 🎬 or a group's 🌙 ballot | `#watch-planning` (main or a group's) | Any time: rank as many films as you like, best first, in a private picker (Undo last / Clear). Each vote's rankings are separate and carry over to its next vote; films that leave the ballot drop out and later ranks move up. 🆕 marks films that joined since you last ranked. |
 | **🔔 Pings** on a ballot | `#watch-planning` (main or a group's) | Toggles `@Weekly Pings` on the weekly ballot, or the group's `@<Group> Pings` on a group's ballot (members only). The role also brings the 9 AM nominate / vote reminders (Phase 25). Group membership roles are assigned by an admin in Discord. |
@@ -119,7 +118,6 @@ Dependencies live in `pyproject.toml` (locked in `uv.lock`); add one with `uv ad
 | `/watchlist show [user1…user6]` · `clear` | any channel | A private report from the **linked** Letterboxd accounts' public watchlists (`/letterboxd link`; read from Letterboxd, at most every 6 hours). No users: your own watchlist (an error if you haven't linked an account). One user: theirs. Two users: the films on **both** (the intersection). Three or more: every film on two or more of their watchlists, most shared first, with a count and whose lists it's on. Named users only; you're not added. `clear` removes yours. |
 | `/help` | any channel | Privately lists every command you can use, grouped, with clickable links (admins also see `/admin`). Just the commands. |
 | `/info` | any channel | Privately explains how everything works: nominating, voting and ties, results, post tags, Letterboxd link / sync / watchlists, pings, ideas. Members of a private group also get a section on its monthly vote (`filmbuffs/info.py`). |
-| Apps → **Mark as spoiler** | any message in a `#pre-watch` post | Moves the message into the movie's post-watch discussion as its author, then deletes the original. |
 | `/letterboxd link [username]` · `unlink` | any channel | Same as 🔗 **Link Letterboxd** on `#welcome`. Links your Letterboxd account (no username: shows which one is linked and your last sync). `unlink` stops posting. |
 | `/letterboxd sync file:` | any channel | Same as 📦 **Sync History** on `#welcome`. Upload your Letterboxd export zip. Shows a preview (new / changed / removed entries, posts to create), then **Apply** or **Cancel**. Stores your history, edits the bot's embeds for entries you edited, deletes the bot's messages for entries you deleted, replaces your watchlist (watchlist films only break ties in the votes). The export must be from the account you linked with `/letterboxd link`; anything else is refused. |
 
@@ -129,13 +127,13 @@ Dependencies live in `pyproject.toml` (locked in `uv.lock`); add one with `uv ad
 
 | Command | What it does |
 |---|---|
-| `/admin resync [post]` | Re-renders a movie's info card (no-spoilers reminder with its `#post-watch` link) and re-applies its tags from the database; also refreshes its post-watch post's title and starter. Run it inside the `#pre-watch` or post-watch post, or pick the post. Use it after editing a movie row by hand, or if a card or its tags look wrong. |
+| `/admin resync [post]` | Re-renders a movie's info card and re-applies its tags from the database. Run it inside the `#movies` post, or pick the post. Use it after editing a movie row by hand, or if a card or its tags look wrong. |
 | `/admin availability` | Re-checks In Theaters / Streaming for every movie against TMDB now (it also runs daily at 05:00 Chicago) and replies with what changed. Takes a few minutes. |
 | `/admin pick group:<main or a group> slot:<This/Next> title:` | Sets that week's (main) or month's (group) movie. Closes an open vote early (its rankings are kept), updates the event and announces it. Main: puts a previously picked film back to its old tag, and pins it right away if the week has started. Groups never change tags. |
 | `/admin clear group: slot:<This/Next>` | Undoes that week's or month's pick: no movie then, the event is removed. Main: the film goes back to its old tag and its pins are removed, and the week shows "no pick (cleared by an admin)". A group can nominate a cleared film again. `/admin pick` can still set a film later. |
 | `/admin discussion group: month:<This/Next month's movie> date:YYYY-MM-DD [time:HH:MM]` | Moves a group's discussion event (Central time, default 20:00). Editing the event in Discord works too; the bot never resets its time. |
 | `/admin letterboxd-unlink member:<member>` | Unlinks someone's Letterboxd account (e.g. a wrong link or they asked). Their stored entries stay. |
-| `/admin idea add text: [by:<member>]` · `done idea:` · `drop idea:` | Adds an idea to the pinned `#ideas` list in your own words (credited to `by:`, default you; no message link), or takes one off it. Apps → **Add to ideas** adds a member's message instead. |
+| `/admin idea add text: [by:<member>]` · `done idea:` · `drop idea:` | Adds an idea to the pinned `#ideas` list (admins only, in 🔧 Admin) in your own words (credited to `by:`, default you; no message link), or takes one off it. Apps → **Add to ideas** adds a member's message instead. |
 
 **#bot-logs** (admins only) gets:
 - 🟢 a startup notice: version, git commit, schema version, last backup.

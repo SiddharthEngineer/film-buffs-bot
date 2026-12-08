@@ -4,14 +4,14 @@ Used by /letterboxd sync (filmbuffs/cogs/letterboxd.py) and by backfill.py
 (the owner's shell wrapper). The upload is compared with what's stored for that
 member, then applied:
 
-  new      rows are stored; reviews get a post-watch embed ("imported from
-           Letterboxd history"); films without a #pre-watch post get one
+  new      rows are stored; reviews get an embed in the #movies post ("imported
+           from Letterboxd history"); films without a #movies post get one
            (Watched (solo), or Backlog for watchlist films), throttled.
   changed  rating / ♥ / rewatch / watched date / review edited on Letterboxd:
-           the row is updated and the bot's own embed (and #pre-watch note, if the
-           poller posted one) is edited in place. Nothing is reposted or moved.
+           the row is updated and the bot's own embed is edited in place.
+           Nothing is reposted or moved.
   removed  diary entries deleted on Letterboxd: the bot deletes its own messages
-           for them (embed, #pre-watch note, #letterboxd-feed line) and marks the
+           for them (embed, #letterboxd-feed line) and marks the
            row `removed`. The row is kept for stats.
   watchlist replaced.
 
@@ -270,7 +270,7 @@ async def build_sync_plan(db, resolver: TitleResolver, export: Export, user_id: 
         if e["guid"] in taken or group_of(e["kind"]) not in covered:
             continue
         if e["state"] == "removed":
-            if any(e[c] for c in ("spoiler_message_id", "movies_message_id", "feed_message_id")):
+            if any(e[c] for c in ("spoiler_message_id", "feed_message_id")):
                 plan.deletes.append(e)        # an earlier sync stopped half-way
             continue
         if not e["export_uri"]:
@@ -280,7 +280,7 @@ async def build_sync_plan(db, resolver: TitleResolver, export: Export, user_id: 
         if cutoff and seen and seen > cutoff:
             continue
         plan.removed.append(e)
-        if any(e[c] for c in ("spoiler_message_id", "movies_message_id", "feed_message_id")):
+        if any(e[c] for c in ("spoiler_message_id", "feed_message_id")):
             plan.deletes.append(e)
 
     # Discord work for what's in the export.
@@ -382,7 +382,7 @@ async def apply_sync(client, plan: SyncPlan, *, via: str,
                      progress: Progress | None = None,
                      lock: asyncio.Lock | None = None) -> SyncResult:
     """Apply a plan. `client` is the bot (or backfill.py's client): it needs
-    .db, .tmdb, .movies, .spoilers, .letterboxd, .config and get_guild().
+    .db, .tmdb, .movies, .letterboxd, .config and get_guild().
     Safe to stop and re-run: every Discord step records its result as it goes,
     and a fresh plan skips what's done. `lock` (the poller's per-member lock) is
     held while the database is updated, not during the slower Discord part."""
@@ -421,7 +421,7 @@ async def apply_sync(client, plan: SyncPlan, *, via: str,
             await step(f"deleting messages for {e['guid']}", delete())
             await asyncio.sleep(EDIT_PAUSE)
 
-        # 2. Edited entries: embeds (and #pre-watch notes) edited in place.
+        # 2. Edited entries: embeds edited in place.
         for item in plan.edits:
             async def edit(item=item):
                 row = await db.get_entry(item.stored["guid"])
@@ -433,7 +433,7 @@ async def apply_sync(client, plan: SyncPlan, *, via: str,
             await step(f"editing {item.row.display}", edit())
             await asyncio.sleep(EDIT_PAUSE)
 
-        # 3. Missing #pre-watch posts, oldest first.
+        # 3. Missing #movies posts, oldest first.
         for tid, (status, _) in sorted(plan.new_posts.items(), key=lambda kv: kv[1][1]):
             async def post(tid=tid, status=status):
                 movie = await client.tmdb.movie(tid)
@@ -446,7 +446,7 @@ async def apply_sync(client, plan: SyncPlan, *, via: str,
                     await asyncio.sleep(POST_PAUSE)
             await step(f"creating the post for TMDB {tid}", post())
 
-        # 4. Reviews into post-watch discussions, oldest first.
+        # 4. Reviews into the movies' posts, oldest first.
         for item in plan.reviews:
             async def review(item=item):
                 guid = item.stored["guid"] if item.stored is not None else item.row.guid(uid)
@@ -500,7 +500,7 @@ def preview_lines(plan: SyncPlan) -> list[str]:
         lines.append("**Discord:** nothing (store only)")
     else:
         lines.append("**Discord:** " + _parts(
-            (c["posts_to_create"], f"#pre-watch posts to create ({posts})" if posts else ""),
+            (c["posts_to_create"], f"#movies posts to create ({posts})" if posts else ""),
             (c["reviews_to_post"], "reviews to post"),
             (c["embeds_to_edit"], "embeds to edit"),
             (c["entries_to_clean_up"], "removed entries' messages to delete")))

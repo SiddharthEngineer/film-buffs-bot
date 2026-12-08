@@ -21,11 +21,9 @@ REQUIRED = {
     "manage_threads": "apply moderated forum tags",
     "send_messages": "post messages; create forum posts",
     "send_messages_in_threads": "post inside movie threads",
-    "manage_messages": "delete originals for 'Mark as spoiler'",
-    "manage_webhooks": "repost as author for 'Mark as spoiler'",
     "embed_links": "movie and review embeds",
     "add_reactions": "backlog 👍 on starter messages",
-    "read_message_history": "find spoiler points, build jump links",
+    "read_message_history": "build jump links, find the bot's own messages",
     "send_polls": "weekly pick poll",
     "create_events": "watch-week scheduled events",
 }

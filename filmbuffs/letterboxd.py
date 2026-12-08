@@ -1,9 +1,11 @@
 """Letterboxd: linked accounts, RSS polling, and posting new diary entries.
 
-Each new entry produces three messages, in this order:
-  1. #post-watch post: an embed with rating, ♥, rewatch, watched date, review.
-  2. #pre-watch post: a neutral one-liner ("X logged this") linking to (1). No rating.
-  3. #letterboxd-feed: one line linking the #pre-watch post. No rating, no review.
+Each new entry produces two messages, in this order:
+  1. The movie's #movies post: an embed with rating, ♥, rewatch, watched date, review.
+  2. #letterboxd-feed (admins only): one line linking the #movies post.
+(Before the forums merged, a "logged this" note also went into the spoiler-free
+#pre-watch post; `movies_message_id` is no longer written. `spoiler_message_id`
+is the embed in the #movies post.)
 Every entry is stored before anything is posted, and each message ID is saved as
 soon as it is sent, so a crash or Discord error resumes without duplicates.
 """
@@ -216,9 +218,9 @@ def pick_tmdb_match(results: list[dict], title: str, year: int | None) -> int | 
     return hits[0] if len(hits) == 1 else None
 
 
-def spoiler_embed(row, member_name: str, avatar_url: str | None,
-                  imported: bool = False) -> discord.Embed:
-    """The full entry, for the movie's spoiler post."""
+def entry_embed(row, member_name: str, avatar_url: str | None,
+                imported: bool = False) -> discord.Embed:
+    """The full entry, for the movie's #movies post."""
     display = (f"{row['film_title']} ({row['film_year']})" if row["film_year"]
                else row["film_title"])
     bits = []
@@ -247,20 +249,6 @@ def spoiler_embed(row, member_name: str, avatar_url: str | None,
         footer += " · imported from Letterboxd history"
     e.set_footer(text=footer)
     return e
-
-
-def movies_note(user_id: int, spoiler_url: str, has_rating: bool, has_review: bool) -> str:
-    """Spoiler-free: says *that* someone logged the film, never how they rated it."""
-    if has_rating and has_review:
-        what = "Their rating and review are"
-    elif has_review:
-        what = "Their review is"
-    elif has_rating:
-        what = "Their rating is"
-    else:
-        what = "Their diary entry is"
-    return (f"📓 <@{user_id}> logged this on Letterboxd. "
-            f"{what} in the post-watch discussion → {spoiler_url}")
 
 
 def feed_line(user_id: int, display: str, movies_url: str) -> str:
@@ -473,8 +461,7 @@ class LetterboxdService:
                  entry.guid, watch_guid)
 
     async def _after_merge(self, guid: str, member: discord.Member | None) -> None:
-        """Bring Discord in line with a merged entry: edit the embed (and #pre-watch
-        note) if there is one; if not, post the review unless the poller still
+        """Bring Discord in line with a merged entry: edit the embed if there is one; if not, post the review unless the poller still
         will (pending) or it was never posted."""
         row = await self.bot.db.get_entry(guid)
         try:
@@ -503,64 +490,53 @@ class LetterboxdService:
             await ch.edit(archived=False, reason="Updating a Letterboxd entry")
         return ch
 
-    def _jump(self, channel_id: int, message_id: int) -> str:
-        return f"https://discord.com/channels/{self.bot.config.guild_id}/{channel_id}/{message_id}"
-
     async def post_review(self, row, name: str, avatar: str | None, *,
                           source: str = "history") -> discord.Message:
-        """Post an entry's embed in the movie's post-watch discussion (created if
-        needed) and record it. Raises LookupError if the movie has no post."""
-        post, _ = await self.bot.spoilers.open(row["tmdb_id"])
-        msg = await post.send(embed=spoiler_embed(row, name, avatar,
-                                                  imported=source == "history"),
+        """Post an entry's embed in the movie's #movies post and record it.
+        Raises LookupError if the movie has no post."""
+        post = await self.bot.movies.find_post(row["tmdb_id"])
+        if post is None:
+            raise LookupError(row["tmdb_id"])
+        if getattr(post, "archived", False):
+            await post.edit(archived=False, reason="Posting a Letterboxd entry")
+        msg = await post.send(embed=entry_embed(row, name, avatar,
+                                                imported=source == "history"),
                               allowed_mentions=discord.AllowedMentions.none())
         await self.bot.db.update_entry(row["guid"], spoiler_message_id=msg.id,
                                        embed_source=source)
-        await self.bot.spoilers.retag(row["tmdb_id"])     # 📓 Reviews
+        await self.bot.movies.retag(row["tmdb_id"])     # 📓 Reviews
         return msg
 
     async def refresh_messages(self, row, member: discord.Member | None) -> bool:
-        """Edit the entry's post-watch embed (and its #pre-watch note, whose wording
-        depends on rating/review) to match the stored row. Returns False if the
-        embed is gone (deleted by hand); its ID is then forgotten."""
+        """Edit the entry's embed in the #movies post to match the stored row.
+        Returns False if the embed is gone (deleted by hand); its ID is then
+        forgotten."""
         db = self.bot.db
         mrow = await db.get_movie(row["tmdb_id"]) if row["tmdb_id"] else None
-        thread = await self._thread(mrow["spoiler_thread_id"] if mrow else None)
+        thread = await self._thread(mrow["thread_id"] if mrow else None)
         if thread is None:
             await db.update_entry(row["guid"], spoiler_message_id=None)
             return False
         name = member.display_name if member else row["username"]
         avatar = member.display_avatar.url if member else None
-        embed = spoiler_embed(row, name, avatar, imported=row["embed_source"] != "feed")
+        embed = entry_embed(row, name, avatar, imported=row["embed_source"] != "feed")
         try:
             await thread.get_partial_message(row["spoiler_message_id"]).edit(embed=embed)
         except discord.NotFound:
             await db.update_entry(row["guid"], spoiler_message_id=None)
-            await self.bot.spoilers.retag(row["tmdb_id"])
+            await self.bot.movies.retag(row["tmdb_id"])
             return False
-        await self.bot.spoilers.retag(row["tmdb_id"])     # a review may have been added or removed
-        if row["movies_message_id"] and mrow:
-            text = movies_note(row["discord_user_id"],
-                               self._jump(thread.id, row["spoiler_message_id"]),
-                               row["rating"] is not None, bool(row["review_text"]))
-            post = await self._thread(mrow["thread_id"])
-            if post is not None:
-                try:
-                    await post.get_partial_message(row["movies_message_id"]).edit(
-                        content=text, allowed_mentions=discord.AllowedMentions.none())
-                except discord.NotFound:
-                    await db.update_entry(row["guid"], movies_message_id=None)
+        await self.bot.movies.retag(row["tmdb_id"])     # a review may have been added or removed
         return True
 
     async def delete_messages(self, row) -> int:
-        """Delete the bot's own messages for an entry (post-watch embed, #pre-watch
-        note, #letterboxd-feed line). Returns how many were deleted; the IDs are
+        """Delete the bot's own messages for an entry (the embed in the #movies
+        post, the #letterboxd-feed line). Returns how many were deleted; the IDs are
         cleared as each one goes (or turns out to be gone already)."""
         db = self.bot.db
         mrow = await db.get_movie(row["tmdb_id"]) if row["tmdb_id"] else None
         targets = [
-            ("spoiler_message_id", mrow["spoiler_thread_id"] if mrow else None),
-            ("movies_message_id", mrow["thread_id"] if mrow else None),
+            ("spoiler_message_id", mrow["thread_id"] if mrow else None),
             ("feed_message_id", self.bot.config.channels.get("letterboxd_feed")),
         ]
         n = 0
@@ -577,7 +553,7 @@ class LetterboxdService:
                     pass
             await db.update_entry(row["guid"], **{col: None})
         if row["spoiler_message_id"] and row["tmdb_id"]:
-            await self.bot.spoilers.retag(row["tmdb_id"])     # 📓 Reviews may come off
+            await self.bot.movies.retag(row["tmdb_id"])     # 📓 Reviews may come off
         return n
 
     # posting -----------------------------------------------------------------
@@ -627,27 +603,14 @@ class LetterboxdService:
         row = await db.get_entry(guid)
         quiet = discord.AllowedMentions.none()
 
-        spoiler_url = None
-        if row["spoiler_message_id"]:
-            mrow = await db.get_movie(tmdb_id)
-            if mrow and mrow["spoiler_thread_id"]:
-                spoiler_url = (f"https://discord.com/channels/{self.bot.config.guild_id}/"
-                               f"{mrow['spoiler_thread_id']}/{row['spoiler_message_id']}")
-        if spoiler_url is None:
-            spoiler_post, _ = await self.bot.spoilers.open(tmdb_id)
-            msg = await spoiler_post.send(
-                embed=spoiler_embed(row, member.display_name, member.display_avatar.url),
+        if not row["spoiler_message_id"]:
+            if getattr(movies_post, "archived", False):
+                await movies_post.edit(archived=False, reason="Posting a Letterboxd entry")
+            msg = await movies_post.send(
+                embed=entry_embed(row, member.display_name, member.display_avatar.url),
                 allowed_mentions=quiet)
             await db.update_entry(guid, spoiler_message_id=msg.id, embed_source="feed")
-            await self.bot.spoilers.retag(tmdb_id)            # 📓 Reviews
-            spoiler_url = msg.jump_url
-
-        if not row["movies_message_id"]:
-            msg = await movies_post.send(
-                movies_note(member.id, spoiler_url, row["rating"] is not None,
-                            bool(row["review_text"])),
-                allowed_mentions=quiet, suppress_embeds=True)
-            await db.update_entry(guid, movies_message_id=msg.id)
+            await self.bot.movies.retag(tmdb_id)            # 📓 Reviews
 
         if not row["feed_message_id"]:
             feed = self.feed_channel

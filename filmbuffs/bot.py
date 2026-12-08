@@ -21,16 +21,15 @@ from .letterboxd import LetterboxdService
 from .monthly import GroupVoteService
 from .movies import MovieService
 from .pool import PoolService
-from .spoilers import SpoilerService
 from .tmdb import TMDB
 from .watchlists import WatchlistService
 from .weekly import WeeklyService
 
 log = logging.getLogger("filmbuffs")
 
-VERSION = "0.26"
+VERSION = "0.27"
 USER_AGENT = f"FilmBuffsBot/{VERSION} (private Discord bot)"
-EXTENSIONS = ["filmbuffs.cogs.movies", "filmbuffs.cogs.spoilers", "filmbuffs.cogs.letterboxd",
+EXTENSIONS = ["filmbuffs.cogs.movies", "filmbuffs.cogs.letterboxd",
               "filmbuffs.cogs.ops", "filmbuffs.cogs.admin", "filmbuffs.cogs.weekly",
               "filmbuffs.cogs.availability", "filmbuffs.cogs.ideas", "filmbuffs.cogs.help",
               "filmbuffs.cogs.members"]
@@ -60,7 +59,6 @@ class FilmBuffsBot(commands.Bot):
         self.tmdb: TMDB | None = None
         self.movies = MovieService(self)
         self.availability = AvailabilityService(self)
-        self.spoilers = SpoilerService(self)
         self.letterboxd = LetterboxdService(self)
         self.pool = PoolService(self)
         self.weekly = WeeklyService(self)

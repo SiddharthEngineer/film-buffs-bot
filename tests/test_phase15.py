@@ -22,8 +22,9 @@ def test_welcome_is_one_pinned_page():
     assert page["sections"][0].startswith("# 🎬 Welcome to Film Buffs")
     assert setup_server.page_text_size(page["sections"]) <= setup_server.PAGE_TEXT_LIMIT
     text = "\n".join(page["sections"])
-    for ref in ("{#movies}", "{#movie_spoilers}", "{#watch_planning}"):
+    for ref in ("{#movies}", "{#watch_planning}"):
         assert ref in text
+    assert "{#movie_spoilers}" not in text and "spoiler-free" not in text   # Phase 27
     assert "/help" in text and "Groups" not in text and "pitch" not in text
     assert "Recap" not in text and "public watchlist right away and again every day" in text and "entire diary and review history" in text
     assert cfg["retire_messages"] == [{"key": "how_to", "title": "📖 How to", "channel": "welcome"}]
@@ -183,17 +184,17 @@ def _commands():
                                default_permissions=discord.Permissions(manage_guild=True))
     admin.add_command(app_commands.Command(name="pick", description="Set a movie", callback=_cb))
     mystery = app_commands.Command(name="zzz", description="Something new", callback=_cb)
-    spoiler_menu = app_commands.ContextMenu(name="Mark as spoiler", callback=_menu)
+    addmovie = app_commands.Command(name="addmovie", description="Add a movie", callback=_cb)
     ideas_menu = app_commands.ContextMenu(name="Add to ideas", callback=_menu)
     ideas_menu.default_permissions = discord.Permissions(manage_guild=True)
-    return [nominate, lb, admin, mystery, spoiler_menu, ideas_menu]
+    return [nominate, lb, admin, mystery, addmovie, ideas_menu]
 
 
 def test_help_for_members_hides_admin_commands():
     text = help_text(_commands(), {"nominate": 11, "letterboxd": 22}, admin=False, welcome_channel_id=5)
     assert "</nominate:11>: put a film up for the vote" in text
     assert "</letterboxd link:22>: link your account" in text
-    assert "Apps → Mark as spoiler" in text
+    assert "Mark as spoiler" not in text                         # Phase 27
     assert "admin" not in text and "Add to ideas" not in text and "🔧 Admin" not in text
     assert "📚 More" in text and "**/zzz**" in text              # unlisted commands still show
     # Phase 23: /help is just the commands; the how-it-works text lives in /info.

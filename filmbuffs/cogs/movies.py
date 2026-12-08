@@ -1,4 +1,4 @@
-"""/addmovie: add a movie to the backlog as a post in #pre-watch."""
+"""/addmovie: add a movie to the backlog as a post in #movies."""
 from __future__ import annotations
 
 import logging
@@ -19,6 +19,11 @@ log = logging.getLogger(__name__)
 class Movies(commands.Cog):
     def __init__(self, bot: "FilmBuffsBot"):
         self.bot = bot
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        # Once per CARD_VERSION bump: rebuild every card and its tags.
+        await self.bot.movies.refresh_old_cards()
 
     @app_commands.command(name="addmovie",
                           description="Add a movie to the backlog without nominating it (creates its post)")
@@ -50,7 +55,7 @@ class Movies(commands.Cog):
 async def add_movie(bot: "FilmBuffsBot", user: discord.abc.User, title: str,
                     source: str) -> tuple[Movie | None, discord.Thread | None, bool, str | None]:
     """The /addmovie part, shared with /nominate: read the autocomplete pick, look the
-    film up on TMDB and make sure it has a #pre-watch post (Backlog, added by `user`).
+    film up on TMDB and make sure it has a #movies post (Backlog, added by `user`).
     Returns (movie, post, created, None), or (None, None, False, error)."""
     tmdb_id = parse_choice(title)
     if tmdb_id is None:

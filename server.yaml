@@ -125,103 +125,57 @@ categories:
         name: Voice
         type: voice
         adopt: Stream Room      # existing voice channel, renamed (was Watch Party)
-
-  - key: movies
-    name: "🍿 Movies"
-    channels:
+      # One forum per movie (Phase 27): #pre-watch was deleted and #post-watch,
+      # which held the discussions, renamed to #movies. The key is `movies`
+      # because scripts/merge_movie_forums.py moved the post-watch forum's ID
+      # (and its tag IDs) onto it.
       - key: movies
-        name: pre-watch         # was #movies (Phase 18); key unchanged
+        name: movies
         type: forum
         default_sort: latest_activity
         topic: |
-          🚫 NO SPOILERS in this channel. Trailers, hype and first impressions only.
-          One post per movie, made by the bot. Nominate a film in #watch-planning to put it on the weekly ballot (that also adds its post here). This week's movie is pinned at the top.
-          Seen it? Every post links to the movie's spoiler discussion in #post-watch.
-          Slipped up? Right-click (long-press on mobile) a message → Apps → Mark as spoiler moves it to #post-watch.
+          One post per movie, made by the bot: trailers, hype, reviews and hot takes. Spoilers are fair game, so read posts for films you haven't seen at your own risk.
+          Nominate a film in #watch-planning to put it on the weekly ballot (that also adds its post here). This week's movie is pinned at the top.
         overwrites:
           "@everyone":
             allow: [send_messages_in_threads]
-            deny: [send_messages]          # "Create Posts" in a forum
+            deny: [send_messages]          # "Create Posts" in a forum: only the bot makes posts
           "@bot":
             allow: [view_channel, send_messages, send_messages_in_threads, embed_links, manage_threads]
+        # All moderated (only Manage Threads, i.e. the bot, can apply them): the bot
+        # recomputes them from the DB (filmbuffs/tags.py compose_tag_keys), at most 5 per post.
         tags:
-          # Status tags: moderated = only members with Manage Threads (the bot) can apply them.
           - {key: backlog,     name: "Backlog",        emoji: "📋", moderated: true}
           - {key: up_next,     name: "Up Next",        emoji: "⏭️", moderated: true}
           - {key: watched,     name: "Watched",        emoji: "✅", moderated: true}
           - {key: watched_solo, name: "Watched (solo)", emoji: "👤", moderated: true}
           - {key: in_theaters, name: "In Theaters",    emoji: "🎟️", moderated: true}
           - {key: streaming,   name: "Streaming",      emoji: "📺", moderated: true}
+          - {key: reviews,     name: "Reviews",        emoji: "📓", moderated: true}   # a Letterboxd review is posted in the post
           # Genre tags. tmdb_genres = TMDB genre names that map to this tag.
-          - {key: g_action,    name: "Action",      tmdb_genres: [Action, War, Western]}
-          - {key: g_adventure, name: "Adventure",   tmdb_genres: [Adventure]}
-          - {key: g_animation, name: "Animation",   tmdb_genres: [Animation]}
-          - {key: g_comedy,    name: "Comedy",      tmdb_genres: [Comedy]}
-          - {key: g_crime,     name: "Crime",       tmdb_genres: [Crime, Mystery]}
-          - {key: g_doc,       name: "Documentary", tmdb_genres: [Documentary]}
-          - {key: g_drama,     name: "Drama",       tmdb_genres: [Drama, History]}
-          - {key: g_fantasy,   name: "Fantasy",     tmdb_genres: [Fantasy, Family]}
-          - {key: g_horror,    name: "Horror",      tmdb_genres: [Horror]}
-          - {key: g_romance,   name: "Romance",     tmdb_genres: [Romance, Music]}
-          - {key: g_scifi,     name: "Sci-Fi",      tmdb_genres: [Science Fiction]}
-          - {key: g_thriller,  name: "Thriller",    tmdb_genres: [Thriller]}
-          # 18 of Discord's 20-tag limit used.
-        retire_tags:
-          # Was "this movie has a post-watch discussion"; the info card button shows that.
-          - {key: spoilers, name: "Post-watch"}
-      - key: movie_spoilers
-        name: post-watch
-        type: forum
-        default_sort: latest_activity
-        topic: |
-          ⚠️ SPOILERS ALLOWED. Only open a movie's post once you've seen it.
-          One post per movie, made by the bot together with the movie's spoiler-free post in #pre-watch. Each post links back to it.
-        overwrites:
-          "@everyone":
-            allow: [send_messages_in_threads]
-            deny: [send_messages]          # only the bot creates posts
-          "@bot":
-            allow: [view_channel, send_messages, send_messages_in_threads, embed_links, manage_threads]
-        # Phase 16. All moderated: the bot recomputes them from the DB
-        # (filmbuffs/tags.py post_watch_tag_keys), at most 5 per post.
-        tags:
-          - {key: reviews,     name: "Reviews",     emoji: "📓", moderated: true}   # a Letterboxd review is posted here
-          # Genres: same keys and names as the #movies genre tags (their tmdb_genres mapping is reused).
-          - {key: g_action,    name: "Action",      moderated: true}
-          - {key: g_adventure, name: "Adventure",   moderated: true}
-          - {key: g_animation, name: "Animation",   moderated: true}
-          - {key: g_comedy,    name: "Comedy",      moderated: true}
-          - {key: g_crime,     name: "Crime",       moderated: true}
-          - {key: g_doc,       name: "Documentary", moderated: true}
-          - {key: g_drama,     name: "Drama",       moderated: true}
-          - {key: g_fantasy,   name: "Fantasy",     moderated: true}
-          - {key: g_horror,    name: "Horror",      moderated: true}
-          - {key: g_romance,   name: "Romance",     moderated: true}
-          - {key: g_scifi,     name: "Sci-Fi",      moderated: true}
-          - {key: g_thriller,  name: "Thriller",    moderated: true}
-          # Decades, one per post (from the release year).
-          - {key: d_pre1980,   name: "Pre-1980",    moderated: true}
-          - {key: d_1980s,     name: "1980s",       moderated: true}
-          - {key: d_1990s,     name: "1990s",       moderated: true}
-          - {key: d_2000s,     name: "2000s",       moderated: true}
-          - {key: d_2010s,     name: "2010s",       moderated: true}
-          - {key: d_2020s,     name: "2020s",       moderated: true}
+          - {key: g_action,    name: "Action",      tmdb_genres: [Action, War, Western], moderated: true}
+          - {key: g_adventure, name: "Adventure",   tmdb_genres: [Adventure],          moderated: true}
+          - {key: g_animation, name: "Animation",   tmdb_genres: [Animation],          moderated: true}
+          - {key: g_comedy,    name: "Comedy",      tmdb_genres: [Comedy],             moderated: true}
+          - {key: g_crime,     name: "Crime",       tmdb_genres: [Crime, Mystery],     moderated: true}
+          - {key: g_doc,       name: "Documentary", tmdb_genres: [Documentary],        moderated: true}
+          - {key: g_drama,     name: "Drama",       tmdb_genres: [Drama, History],     moderated: true}
+          - {key: g_fantasy,   name: "Fantasy",     tmdb_genres: [Fantasy, Family],    moderated: true}
+          - {key: g_horror,    name: "Horror",      tmdb_genres: [Horror],             moderated: true}
+          - {key: g_romance,   name: "Romance",     tmdb_genres: [Romance, Music],     moderated: true}
+          - {key: g_scifi,     name: "Sci-Fi",      tmdb_genres: [Science Fiction],    moderated: true}
+          - {key: g_thriller,  name: "Thriller",    tmdb_genres: [Thriller],           moderated: true}
           # 19 of Discord's 20-tag limit used.
+        retire_tags:
+          # #post-watch's decade tags (Phase 16), dropped in the merge to make room.
+          - {key: d_pre1980, name: "Pre-1980"}
+          - {key: d_1980s,   name: "1980s"}
+          - {key: d_1990s,   name: "1990s"}
+          - {key: d_2000s,   name: "2000s"}
+          - {key: d_2010s,   name: "2010s"}
+          - {key: d_2020s,   name: "2020s"}
 
-  # Phase 14. Group categories (groups:) are inserted between 📚 More and Admin.
-  - key: recap
-    name: "📚 More"             # was 📊 Recap (Phase 18)
-    channels:
-      - key: letterboxd_feed
-        name: letterboxd-feed
-        topic: "New Letterboxd diary entries from linked members. Ratings and reviews are in each movie's #post-watch post."
-        preset: read_only
-      - key: ideas
-        name: ideas
-        topic: "Ideas for the server and the bot: post them here and talk them over. The pinned message lists the active ones."
-        overwrites:
-          "@bot":
-            allow: [view_channel, send_messages, embed_links, read_message_history, pin_messages]
+  # Group categories (groups:) are inserted just above 🔧 Admin.
 
   - key: admin
     name: "🔧 Admin"
@@ -230,6 +184,19 @@ categories:
         name: bot-logs
         topic: "Bot errors and health notices. Admins only."
         preset: admin_only
+      # Phase 27: moved here from 📚 More (deleted) and made admins only.
+      - key: letterboxd_feed
+        name: letterboxd-feed
+        topic: "New Letterboxd diary entries from linked members. Ratings and reviews are in each movie's #movies post. Admins only."
+        preset: admin_only
+      - key: ideas
+        name: ideas
+        topic: "Ideas for the server and the bot: post them here and talk them over. The pinned message lists the active ones. Admins only."
+        overwrites:
+          "@everyone":
+            deny: [view_channel]
+          "@bot":
+            allow: [view_channel, send_messages, embed_links, read_message_history, pin_messages]
 
 # Messages the bot posts and keeps up to date. {#key} becomes a channel link. `sections:` makes a
 # Components V2 page instead of an embed; `pin: true` keeps it pinned.
@@ -249,10 +216,8 @@ messages:
         3. Chat about last week's movie
         This page explains how it all works; run **/help** any time for a list of commands.
       - |
-        ## 🍿 Movies and spoilers
-        Every movie gets **two** posts, so you never get spoiled by accident:
-        - **{#movies}** is spoiler-free: trailers, hype and first impressions only.
-        - **{#movie_spoilers}** is for after you've watched it: reviews, hot takes, impressions.
+        ## 🍿 Movies
+        Every movie gets **one** post in {#movies}: trailers, hype, reviews and hot takes. Spoilers are fair game there.
       - |
         ## 🗳️ Picking the weekly movie
         - **Nominate** a film in {#watch_planning} with the **Nominate** button to add it to this week's ballot.
@@ -295,6 +260,10 @@ retire_managed:
   - {key: "category:chat",         name: "💬 Chat"}
   - {key: "category:planning",     name: "📅 Planning"}
   - {key: "category:voice",        name: "🔊 Voice"}
+  # Phase 27: one #movies forum. #pre-watch's posts had no real discussion.
+  - {key: "channel:pre_watch",     name: pre-watch, allow_messages: true}
+  - {key: "category:movies",       name: "🍿 Movies"}
+  - {key: "category:recap",        name: "📚 More"}
 
 # Unmanaged channels to delete, by ID. The name must still match, text
 # channels with messages are refused unless allow_messages: true, and a

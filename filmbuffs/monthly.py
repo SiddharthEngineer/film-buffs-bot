@@ -12,7 +12,7 @@ Every group in server.yaml `groups:` has one GroupVoteService. For month M
 
 The board is the one message in the group's #watch-planning; picks and notices go to
 the group's own #watch-log (Phase 26; its #chat before that) and ping only the group's
-opt-in ping role. A group's pick never changes the film's tags or status in #pre-watch and
+opt-in ping role. A group's pick never changes the film's tags or status in #movies and
 is never logged in the server's #watch-log. The group
 can't pick the same film twice (its months with a winner are its history);
 other groups and the weekly vote don't matter.
@@ -295,7 +295,7 @@ class GroupVoteService(RankedTrack):
     async def _crown(self, row, w, now: datetime, *, how: str, line: str,
                      results: bool = False) -> None:
         """The month's film: it leaves the pool; event in #voice; announced in
-        #chat. Its #pre-watch post is left alone."""
+        #chat. Its #movies post is left alone."""
         month = row["month"]
         db = self.bot.db
         tmdb_id = w["tmdb_id"]

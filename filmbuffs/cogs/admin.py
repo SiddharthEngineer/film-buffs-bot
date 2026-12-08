@@ -56,14 +56,13 @@ class Admin(commands.GroupCog, group_name="admin", group_description="Admin fixe
 
     @app_commands.command(name="resync",
                           description="Re-render a movie post's info card and re-apply its tags")
-    @app_commands.describe(post="The movie's #pre-watch or post-watch post (default: this post)")
+    @app_commands.describe(post="The movie's #movies post (default: this post)")
     @admin_only()
     async def resync(self, interaction: discord.Interaction,
                      post: discord.Thread | None = None) -> None:
         thread_id = post.id if post else interaction.channel_id
         db = self.bot.db
-        row = (await db.get_movie_by_thread(thread_id)
-               or await db.get_movie_by_spoiler_thread(thread_id))
+        row = await db.get_movie_by_thread(thread_id)
         if row is None:
             await interaction.response.send_message(
                 "❌ That isn't a movie post. Run this inside one, or pick one with `post:`.",
@@ -74,13 +73,12 @@ class Admin(commands.GroupCog, group_name="admin", group_description="Admin fixe
         movies = self.bot.movies
         if await movies.find_post(tmdb_id) is None:
             await interaction.followup.send(
-                f"The #pre-watch post for TMDB {tmdb_id} was deleted, so the bot forgot it. "
+                f"The #movies post for TMDB {tmdb_id} was deleted, so the bot forgot it. "
                 "`/addmovie` will recreate it.", ephemeral=True)
             return
         await movies.update_card(tmdb_id)
         await movies.retag(tmdb_id)
         row = await db.get_movie(tmdb_id)
-        await self.bot.spoilers.refresh_post(row)
         tags = movies.applied_tags(row["status"], json.loads(row["flags"]),
                                    json.loads(row["genre_tags"]))
         log.info("%s resynced TMDB %s", interaction.user.id, tmdb_id)

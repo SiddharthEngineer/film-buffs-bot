@@ -266,25 +266,24 @@ def test_refresh_without_channel_is_a_no_op(tmp_path):
 
 # ------------------------------------------------------------------ server.yaml
 
-def test_recap_category_layout():
+def test_admin_category_layout():
     import setup_server
     cfg = setup_server.load_config("server.yaml")
     cats = [c["key"] for c in cfg["categories"]]
-    # Phase 18: 📚 More (key recap) above 🔧 Admin; private group categories go between them.
-    assert cats.index("movies") < cats.index("recap") < cats.index("admin")
-    assert all(cats.index("recap") < cats.index(k) < cats.index("admin")
+    # Phase 27: 📚 More is gone; private group categories go just above 🔧 Admin.
+    assert "recap" not in cats and cats[-1] == "admin"
+    assert all(cats.index("info") < cats.index(k) < cats.index("admin")
                for k in cats if k.startswith("group_"))
-    recap = next(c for c in cfg["categories"] if c["key"] == "recap")
-    assert recap["name"] == "📚 More"
-    assert [c["key"] for c in recap["channels"]] == ["letterboxd_feed", "ideas"]   # #watch-log moved (Phase 26)
-    ideas = recap["channels"][-1]
+    admin = next(c for c in cfg["categories"] if c["key"] == "admin")
+    assert [c["key"] for c in admin["channels"]] == ["bot_logs", "letterboxd_feed", "ideas"]
+    ideas = admin["channels"][-1]
     assert ideas["name"] == "ideas"
-    assert "@everyone" not in ideas["_overwrites"]            # members can post
+    assert ideas["_overwrites"]["@everyone"]["deny"] == ["view_channel"]   # admins only
     assert "pin_messages" in ideas["_overwrites"]["@bot"]["allow"]
 
 
-def test_positions_put_recap_above_admin(tmp_path):
-    """desired_positions moves a newly created 📊 Recap into its declared slot."""
+def test_positions_put_new_category_in_its_slot(tmp_path):
+    """desired_positions moves a newly created category into its declared slot."""
     import setup_server
     cfg = setup_server.load_config("server.yaml")
     keys = [c["key"] for c in cfg["categories"]]
@@ -296,8 +295,8 @@ def test_positions_put_recap_above_admin(tmp_path):
         c.id, c.position, c.name = ids[key], pos, names[key]
         return c
 
-    # Live order: every managed category in place, except Recap, created last at the bottom.
-    live = [k for k in keys if k != "recap"] + ["recap"]
+    # Live order: every managed category in place, except Film Buffs, created last at the bottom.
+    live = [k for k in keys if k != "info"] + ["info"]
     channels = [cat(k, i) for i, k in enumerate(live)]
     state = SimpleNamespace(get=lambda key: ids.get(key.removeprefix("category:"))
                             if key.startswith("category:") else None)
@@ -306,4 +305,4 @@ def test_positions_put_recap_above_admin(tmp_path):
     payload, desc = r.desired_positions(channels)
     order = [p["id"] for p in sorted(payload, key=lambda p: p["position"])]
     assert order == [ids[k] for k in keys]
-    assert desc[0].endswith("🍿 Movies | 📚 More | 🏈 OSU/Canton | 🔧 Admin")
+    assert desc[0].endswith("🎬 Film Buffs | 🏈 OSU/Canton | 🔧 Admin")

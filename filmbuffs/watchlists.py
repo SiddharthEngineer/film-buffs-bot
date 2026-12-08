@@ -7,7 +7,7 @@ cached TitleResolver the export sync uses, and stored in `watchlist_items`
 (source 'letterboxd'), replacing what was there. It's read when a member runs
 /letterboxd link, by /watchlist show if older than FRESH_FOR, and for every
 linked member once a day (refresh_all, from cogs/letterboxd.py), pages ~1 s
-apart, with the bot's honest User-Agent. Nothing is posted and no #pre-watch
+apart, with the bot's honest User-Agent. Nothing is posted and no #movies
 posts are created.
 """
 from __future__ import annotations

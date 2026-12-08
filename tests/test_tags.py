@@ -31,17 +31,13 @@ def test_unknown_status_rejected():
         compose_tag_keys("bogus", [], [])
 
 
-def test_card_reminder_is_last_and_replaces_old_fields():
+def test_card_refresh_drops_old_fields():
     import discord
-    from filmbuffs.movies import LEGACY_SPOILER_FIELD, REMINDER_NAME, set_reminder
+    from filmbuffs.movies import set_availability
+    from filmbuffs.availability import Availability
     e = discord.Embed(title="x")
-    e.add_field(name=LEGACY_SPOILER_FIELD, value="old")
-    e.add_field(name="Pitch", value="p")
-    e.add_field(name=REMINDER_NAME, value="older text")
-    set_reminder(set_reminder(e, None), "https://discord.com/channels/1/9")
-    # The old Pitch field (pre-Phase 18) goes too.
-    assert [f.name for f in e.fields] == [REMINDER_NAME]
-    assert e.fields[-1].value == ("[Already seen it? Discussion in #post-watch]"
-                                  "(https://discord.com/channels/1/9)")
-    set_reminder(e, None)
-    assert e.fields[-1].value == "Already seen it? Discussion in #post-watch."
+    for name in ("Spoiler line", "Pitch", "🚫 No spoilers in this post"):
+        e.add_field(name=name, value="old")
+    e.add_field(name="Director", value="Someone")
+    set_availability(e, Availability())
+    assert [f.name for f in e.fields] == ["Director"]

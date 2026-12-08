@@ -218,17 +218,14 @@ def _neg_added(added_at: str | None) -> float:
         return 0.0
 
 
-def event_text(pre_ref: str, pre_link: str, post_ref: str, post_link: str | None) -> str:
-    """The week's scheduled-event description: each forum, then the movie's post in it."""
-    lines = [f"{pre_ref}: {pre_link}"]
-    if post_link:
-        lines.append(f"{post_ref}: {post_link}")
-    return "\n".join(lines)
+def event_text(forum_ref: str, link: str) -> str:
+    """The week's scheduled-event description: the forum, then the movie's post in it."""
+    return f"{forum_ref}: {link}"
 
 
 # Bump to rewrite every #watch-log pick line (and the running event's text) once.
 LOG_VERSION_KEY = "watch_log_version"
-LOG_VERSION = "3"
+LOG_VERSION = "4"
 
 
 def _counts(rnd: dict) -> dict[int, int]:
@@ -666,14 +663,8 @@ class WeeklyService(RankedTrack):
             allowed_mentions=discord.AllowedMentions.none()), "strike log line")
 
     async def event_description(self, winner: dict) -> str:
-        """#pre-watch: <post> / #post-watch: <post>, each title a masked link."""
-        movie = await self.bot.db.get_movie(winner["tmdb_id"])
-        gid = self.bot.config.guild_id
-        title = esc(winner["title"])
-        post = (f"[{title}](https://discord.com/channels/{gid}/{movie['spoiler_thread_id']})"
-                if movie and movie["spoiler_thread_id"] else None)
-        return event_text(self.ref("movies"), self.link(winner, title),
-                          self.ref("movie_spoilers"), post)
+        """#movies: <post>, the title a masked link."""
+        return event_text(self.ref("movies"), self.link(winner, esc(winner["title"])))
 
     async def create_event(self, week: str, winner: dict, now: datetime):
         s = self.sched(week)
@@ -692,18 +683,13 @@ class WeeklyService(RankedTrack):
 
     # watch week ------------------------------------------------------------
     async def start_watch(self, row, now: datetime) -> None:
-        """Pin the week's movie in #pre-watch and its post-watch discussion in
-        #post-watch. A forum has one pinned post, so this unpins last week's
-        first (Discord now refuses a second pin instead of swapping)."""
+        """Pin the week's movie in #movies. A forum has one pinned post, so this
+        unpins last week's first (Discord now refuses a second pin instead of
+        swapping)."""
         tmdb_id = row["winner_tmdb_id"]
         post = await self.bot.movies.find_post(tmdb_id) if tmdb_id else None
         if post is not None:
-            await self._safe(pin_post(post, "This week's movie"), "pin #pre-watch post")
-            try:
-                spoiler, _ = await self.bot.spoilers.open(tmdb_id)
-                await self._safe(pin_post(spoiler, "This week's movie"), "pin post-watch post")
-            except LookupError:
-                pass
+            await self._safe(pin_post(post, "This week's movie"), "pin #movies post")
         await self.bot.db.update_week(row["week_start"], pinned_at=utcnow())
         log.info("Watch week %s started; pinned TMDB %s", row["week_start"], tmdb_id)
 
@@ -840,11 +826,7 @@ class WeeklyService(RankedTrack):
                     post = await self.bot.movies.find_post(tmdb_id)
                     if post is not None and post.flags.pinned:
                         await self._safe(post.edit(pinned=False, reason="Pick cleared"),
-                                         "unpin #pre-watch post")
-                    spoiler = await self.bot.spoilers.find_spoiler_post(movie)
-                    if spoiler is not None and spoiler.flags.pinned:
-                        await self._safe(spoiler.edit(pinned=False, reason="Pick cleared"),
-                                         "unpin post-watch post")
+                                         "unpin #movies post")
                     notes.append("unpinned")
             if row["event_id"]:
                 guild = self.bot.get_guild(self.bot.config.guild_id)

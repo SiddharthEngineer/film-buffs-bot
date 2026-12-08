@@ -11,7 +11,7 @@ from discord import app_commands
 
 # Heading → top-level command names, in display order.
 SECTIONS: list[tuple[str, tuple[str, ...]]] = [
-    ("🎬 Movies and spoilers", ("addmovie", "Mark as spoiler")),
+    ("🎬 Movies", ("addmovie",)),
     ("🗳️ Picking movies", ("nominate", "vote", "schedule")),
     ("📒 Letterboxd", ("letterboxd", "watchlist")),
     ("🔧 Admin", ("admin", "Add to ideas")),
@@ -20,7 +20,6 @@ SECTIONS: list[tuple[str, tuple[str, ...]]] = [
 MORE = "📚 More"
 # Context menus have no description of their own.
 MENU_TEXT = {
-    "Mark as spoiler": "move a message out of a #pre-watch post into its post-watch discussion",
     "Add to ideas": "add a message in #ideas to the pinned ideas list",
 }
 def is_admin_only(cmd) -> bool:
