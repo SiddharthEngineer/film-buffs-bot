@@ -1,5 +1,7 @@
 # Roadmap
 
+**Security phase:** Review the [service account migration](../deploy/SECURITY-MIGRATION.md), then schedule the administrator-led cutover and owner smoke test.
+
 Work in phases. At the end of each phase: stop, summarize, list anything the owner must do by hand, and wait for a go-ahead.
 
 Phases 0–10, 5R, 12 and 12b are built and live (see [STATUS.md](STATUS.md)). Phases 13–16 (roles, a Recap category with `#wrapped` and `#ideas`, one pinned welcome message plus `/help`, the `#post-watch` redesign) are planned; 13, 14 and 16 are live and owner-tested, 15 is built (not yet deployed, see STATUS). Phases 12 and 12b (private groups with their own monthly movie; picks announced in each `#watch-planning`; 🔔 Pings on the ballots) went live and were owner-tested 2026-11-15. Phase 11 (stats page, private views, Wrapped) is defined but not planned or started. Phase 6 was built before Phase 5 at the owner's request. The original Phase 3 was built and then redesigned with the owner; Phase 3R below replaces it.

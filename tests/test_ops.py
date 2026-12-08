@@ -198,5 +198,6 @@ def test_handler_posts_errors_once_and_ignores_warnings():
         assert len(ch.sent) == 3
         assert "🟢 started" in ch.sent
         assert any("came back" in m for m in ch.sent)
-        assert any("Loop step 0 failed" in m and "ValueError: boom 0" in m for m in ch.sent)
+        assert any("See journald for incident" in m for m in ch.sent)
+        assert not any("Loop step" in m or "boom 0" in m for m in ch.sent)
     asyncio.run(run())

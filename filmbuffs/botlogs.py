@@ -6,12 +6,13 @@
   messages go out per `per` seconds; the rest are counted and summarized.
 - A record logged with `extra={"botlogs": True}` is posted whatever its level
   (used for "recovered" notices).
-- The full traceback always stays in journald; Discord gets the tail of it.
+- Error details and tracebacks stay in journald. Discord gets a summary and reference ID.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from collections import deque
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
@@ -122,7 +123,6 @@ class DiscordLogHandler(logging.Handler):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue[str] | None = None
         self._task: asyncio.Task | None = None
-        self._tb_formatter = logging.Formatter()
 
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -144,21 +144,24 @@ class DiscordLogHandler(logging.Handler):
             loop = self._loop
             if loop is None or loop.is_closed():
                 return
-            tb = None
-            if record.exc_info and record.exc_info[0]:
-                tb = self._tb_formatter.formatException(record.exc_info)
-            item = (record_key(record), record.levelname, record.name, record.getMessage(),
-                    tb, datetime.fromtimestamp(record.created, timezone.utc), record.created)
+            item = (record_key(record), record.levelname, record.name,
+                    record.getMessage() if record.levelno < logging.ERROR else None,
+                    datetime.fromtimestamp(record.created, timezone.utc), record.created)
             loop.call_soon_threadsafe(self._enqueue, item)
         except Exception:
             self.handleError(record)
 
     def _enqueue(self, item) -> None:
-        key, level, name, message, tb, when, created = item
+        key, level, name, message, when, created = item
         ok, repeats = self.throttle.check(key, created)
         if not ok:
             return
-        text = format_entry(level, name, message, tb, when, self.bot.config.tz,
+        if message is None:
+            reference = uuid.uuid4().hex[:12]
+            log.warning("Discord incident %s refers to %s at %s",
+                        reference, name, when.isoformat())
+            message = f"An error occurred. See journald for incident `{reference}`."
+        text = format_entry(level, name, message, None, when, self.bot.config.tz,
                             repeats=repeats, dropped=self.throttle.take_dropped())
         self.post(text)
 

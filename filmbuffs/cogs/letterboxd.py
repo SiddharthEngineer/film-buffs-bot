@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from ..backfill import Export, ExportError, TitleResolver, parse_export, title_key
+from ..backfill import STALE_HOWS, Export, ExportError, TitleResolver, parse_export, title_key
 from ..letterboxd import (PROFILE_URL, AlreadyLinked, LetterboxdError, UserNotFound,
                           normalize_username)
 from ..sync import (SyncPlan, apply_sync, build_sync_plan, change_lines, fmt_duration,
@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_UPLOAD = 25 * 1024 * 1024
+MAX_CONCURRENT_SYNCS = 2
+MAX_SYNC_TITLES = 5000
+MAX_UNCACHED_TITLES = 1200
 PREVIEW_TIMEOUT = 600          # seconds the Apply button stays usable
 TOKEN_LIFETIME = 14 * 60       # interaction tokens last 15 minutes; stop editing before that
 PROGRESS_EVERY = 5.0           # seconds between progress edits
@@ -193,14 +196,18 @@ class Letterboxd(commands.Cog):
                 "⏳ Your previous sync is still running. Try again when it's done.",
                 ephemeral=True)
             return
+        if len(self._syncing) >= MAX_CONCURRENT_SYNCS:
+            await interaction.response.send_message(
+                "⏳ Two history syncs are already in progress. Try again shortly.", ephemeral=True)
+            return
         if file.size > MAX_UPLOAD:
             await interaction.response.send_message(
                 "❌ That file is too big for a Letterboxd export.", ephemeral=True)
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         self._syncing.add(uid)
         handed_off = False
         try:
+            await interaction.response.defer(ephemeral=True, thinking=True)
             try:
                 export = await asyncio.to_thread(parse_export, await file.read(), file.filename)
             except ExportError as e:
@@ -249,9 +256,20 @@ class Letterboxd(commands.Cog):
                     export: Export) -> SyncPlan | None:
         db = self.bot.db
         keys = {(r.title, r.year) for r in export.rows}
+        if len(keys) > MAX_SYNC_TITLES:
+            await interaction.followup.send(
+                f"❌ The export exceeds the {MAX_SYNC_TITLES:,}-film online sync limit. "
+                "Ask an admin about importing it offline.", ephemeral=True)
+            return None
         uncached = 0
-        for t, y in keys:
-            uncached += await db.get_title_match(title_key(t, y)) is None
+        for title, year in keys:
+            cached = await db.get_title_match(title_key(title, year))
+            uncached += cached is None or cached[1] in STALE_HOWS
+            if uncached > MAX_UNCACHED_TITLES:
+                await interaction.followup.send(
+                    f"❌ More than {MAX_UNCACHED_TITLES:,} films need a live lookup. "
+                    "Ask an admin about importing this export offline.", ephemeral=True)
+                return None
         if uncached > 40:
             await interaction.followup.send(
                 f"⏳ Matching {uncached} films with TMDB. This can take a minute or two.",

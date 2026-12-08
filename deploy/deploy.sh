@@ -29,9 +29,7 @@ echo "Code: $before -> $after ($(git log -1 --format=%s))"
 uv sync --frozen --quiet
 
 if ! cmp -s "deploy/$UNIT" "/etc/systemd/system/$UNIT"; then
-  echo "Unit file changed; installing it."
-  sudo install -m 644 "deploy/$UNIT" /etc/systemd/system/
-  sudo systemctl daemon-reload
+  echo "Repository unit differs from the installed unit. A service administrator must review unit changes separately." >&2
 fi
 
 sudo systemctl restart "$UNIT"

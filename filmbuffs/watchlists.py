@@ -69,7 +69,7 @@ async def fetch_page(session: aiohttp.ClientSession, username: str, page: int,
                 raise LetterboxdError(f"{url} returned HTTP {r.status}", r.status)
             return await r.text()
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        raise LetterboxdError(f"{url} failed: {e!r}") from e
+        raise LetterboxdError(f"Letterboxd request failed ({type(e).__name__})") from None
 
 
 async def fetch_watchlist(session, username: str, delay: float = PAGE_DELAY,

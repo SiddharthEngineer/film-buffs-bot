@@ -214,7 +214,12 @@ async def build_sync_plan(db, resolver: TitleResolver, export: Export, user_id: 
                           username: str, filters: Filters = Filters()) -> SyncPlan:
     plan = SyncPlan(user_id, username, export, store_only=filters.store_only)
     keys = list({(r.title, r.year) for r in export.rows})
-    results = dict(zip(keys, await asyncio.gather(*(resolver.resolve(t, y) for t, y in keys))))
+    results = {}
+    batch_size = 16
+    for start in range(0, len(keys), batch_size):
+        batch = keys[start:start + batch_size]
+        resolved = await asyncio.gather(*(resolver.resolve(title, year) for title, year in batch))
+        results.update(zip(batch, resolved))
     plan.tmdb_lookups = resolver.lookups
 
     entries = [e for e in await db.user_entries(user_id) if e["state"] != "merged"]

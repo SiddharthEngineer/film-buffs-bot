@@ -101,7 +101,19 @@ class Export:
         return any(n in self.file_counts for n in ("diary.csv", "watched.csv"))
 
 
-def _read_csv(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]] | None:
+MAX_ARCHIVE_ENTRIES = 256
+MAX_CSV_BYTES = 8 * 1024 * 1024
+MAX_CSV_ROWS = 15000
+
+
+@dataclass
+class ExportBudget:
+    bytes_left: int = 16 * 1024 * 1024
+    rows_left: int = 25000
+
+
+def _read_csv(zf: zipfile.ZipFile, name: str,
+              budget: ExportBudget) -> list[dict[str, str]] | None:
     """Rows of `name` (case-insensitive headers), or None if the file is absent.
     Files under deleted/ or orphaned/ are never used."""
     match = None
@@ -114,10 +126,33 @@ def _read_csv(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]] | None:
                 match = n
     if match is None:
         return None
-    text = zf.read(match).decode("utf-8-sig")
-    out = []
-    for r in csv.DictReader(io.StringIO(text)):
-        out.append({(k or "").strip().lower(): (v or "").strip() for k, v in r.items()})
+    try:
+        info = zf.getinfo(match)
+        if info.file_size > MAX_CSV_BYTES:
+            raise ExportError(f"{name} exceeds the 8 MiB uncompressed CSV limit")
+        if info.file_size > budget.bytes_left:
+            raise ExportError("the archive exceeds the combined uncompressed CSV limit")
+        read_limit = min(MAX_CSV_BYTES, budget.bytes_left)
+        with zf.open(info) as member:
+            data = member.read(read_limit + 1)
+        if len(data) > read_limit:
+            raise ExportError("the archive exceeds the uncompressed CSV limit")
+        budget.bytes_left -= len(data)
+        rows = csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
+        if len(rows.fieldnames or []) > 64:
+            raise ExportError(f"{name} has too many columns")
+        out = []
+        for row in rows:
+            if len(out) >= MAX_CSV_ROWS:
+                raise ExportError(f"{name} exceeds the {MAX_CSV_ROWS:,}-row CSV limit")
+            if budget.rows_left == 0:
+                raise ExportError("the archive exceeds the combined CSV row limit")
+            budget.rows_left -= 1
+            if None in row:
+                raise ExportError(f"{name} contains a row with extra fields")
+            out.append({key.strip().lower(): (value or "").strip() for key, value in row.items()})
+    except (UnicodeError, csv.Error, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        raise ExportError(f"can't decode {name} ({type(exc).__name__})") from None
     return out
 
 
@@ -169,7 +204,10 @@ def parse_export(path: str | Path | bytes, filename: str | None = None) -> Expor
     except (zipfile.BadZipFile, FileNotFoundError, IsADirectoryError) as e:
         raise ExportError(f"can't open {label}: {e}") from None
     with zf:
-        data = {name: _read_csv(zf, name) for name in FILES}
+        if len(zf.infolist()) > MAX_ARCHIVE_ENTRIES:
+            raise ExportError(f"the archive exceeds the {MAX_ARCHIVE_ENTRIES}-entry limit")
+        budget = ExportBudget()
+        data = {name: _read_csv(zf, name, budget) for name in FILES}
     if all(data[n] is None for n in FILES[1:]):
         raise ExportError(f"{label} doesn't look like a Letterboxd export (no diary/watched CSVs)")
     counts = {n: len(rows) for n, rows in data.items() if rows is not None}

@@ -312,7 +312,7 @@ async def fetch_feed(session: aiohttp.ClientSession, username: str, *,
             return FeedResult(parse_feed(body), r.headers.get("ETag"),
                               r.headers.get("Last-Modified"))
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        raise LetterboxdError(f"{url} failed: {e!r}") from e
+        raise LetterboxdError(f"Letterboxd request failed ({type(e).__name__})") from None
 
 
 # --------------------------------------------------------------------- service

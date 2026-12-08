@@ -63,6 +63,33 @@ def make_zip(path, files=CSVS, prefix=""):
     return path
 
 
+def test_export_rejects_csv_over_uncompressed_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr("filmbuffs.backfill.MAX_CSV_BYTES", 64)
+    archive = tmp_path / "export.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("diary.csv", "Name\n" + "A" * 2048)
+    with pytest.raises(ExportError, match="uncompressed CSV limit"):
+        parse_export(archive)
+
+
+def test_export_rejects_excess_csv_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr("filmbuffs.backfill.MAX_CSV_ROWS", 2)
+    archive = make_zip(tmp_path / "export.zip", {"diary.csv": "Name\nOne\nTwo\nThree\n"})
+    with pytest.raises(ExportError, match="row CSV limit"):
+        parse_export(archive)
+
+
+def test_export_enforces_combined_row_budget(tmp_path, monkeypatch):
+    from filmbuffs import backfill
+
+    budget = backfill.ExportBudget(rows_left=3)
+    monkeypatch.setattr(backfill, "ExportBudget", lambda: budget)
+    csv_text = "Name\nOne\nTwo\n"
+    archive = make_zip(tmp_path / "export.zip", {"diary.csv": csv_text, "watched.csv": csv_text})
+    with pytest.raises(ExportError, match="combined CSV row limit"):
+        parse_export(archive)
+
+
 class FakeTMDB:
     def __init__(self):
         self.calls = 0

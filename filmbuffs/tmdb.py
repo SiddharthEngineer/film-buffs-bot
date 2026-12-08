@@ -116,7 +116,7 @@ class TMDB:
                     raise TMDBError(f"TMDB {path} returned HTTP {r.status}")
                 return await r.json()
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            raise TMDBError(f"TMDB {path} failed: {e!r}") from e
+            raise TMDBError(f"TMDB {path} failed ({type(e).__name__})") from None
 
     async def search(self, query: str, year: int | None = None,
                      timeout: float = 10, any_release: bool = False) -> list[dict]:
