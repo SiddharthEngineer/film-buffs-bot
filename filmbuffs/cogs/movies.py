@@ -24,6 +24,7 @@ class Movies(commands.Cog):
     async def on_ready(self) -> None:
         # Once per CARD_VERSION bump: rebuild every card and its tags.
         await self.bot.movies.refresh_old_cards()
+        await self.bot.movies.retag_all_once()
 
     @app_commands.command(name="addmovie",
                           description="Add a movie to the backlog without nominating it (creates its post)")

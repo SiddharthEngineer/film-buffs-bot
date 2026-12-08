@@ -265,3 +265,70 @@ def test_retire_category_survives_unknown_channel_type(tmp_path):
     asyncio.run(r.plan_retire_managed())
     asyncio.run(r.changes[0].run())
     assert cat.deleted and state.get("category:movies") is None
+
+
+# ------------------------------------------- retag with a stale archived flag (Phase 27)
+
+class StaleThread:
+    """Cache says not archived, but Discord has it archived."""
+    def __init__(self, tid, tags):
+        self.id, self.applied_tags, self.archived, self.edits = tid, tags, False, []
+        self.really_archived = True
+
+    async def edit(self, **kw):
+        if self.really_archived and kw.get("archived") is not False:
+            raise discord.HTTPException(SimpleNamespace(status=400, reason="Bad Request"),
+                                        {"code": 50083, "message": "Thread is archived"})
+        self.edits.append(kw)
+        self.really_archived = kw.get("archived", self.really_archived)
+
+
+async def retag_setup(tmp_path, threads):
+    db = Database(tmp_path / "t.db")
+    await db.connect()
+    for tid in threads:
+        await add(db, tid, tid, f"Film {tid}")
+    svc = MovieService(SimpleNamespace(db=db, config=SimpleNamespace(guild_id=1)))
+
+    async def find_post(tmdb_id):
+        return threads[tmdb_id]
+    svc.find_post = find_post
+    svc.applied_tags = lambda *a: [SimpleNamespace(id=1)]
+    return db, svc
+
+
+def test_retag_retries_when_the_cached_thread_is_stale(tmp_path):
+    async def go():
+        thread = StaleThread(5, [])
+        db, svc = await retag_setup(tmp_path, {5: thread})
+        try:
+            assert await svc.retag(5, keep_archived=True) is True
+        finally:
+            await db.close()
+        return thread
+    thread = asyncio.run(go())
+    assert [k.get("archived") for k in thread.edits] == [False, True]
+    assert thread.really_archived
+
+
+def test_retag_all_once_edits_only_wrong_posts_and_runs_once(tmp_path, monkeypatch):
+    import filmbuffs.movies as m
+
+    async def no_sleep(_):
+        pass
+    monkeypatch.setattr(m.asyncio, "sleep", no_sleep)
+
+    async def go():
+        ok = StaleThread(5, [SimpleNamespace(id=1)])
+        wrong = StaleThread(6, [])
+        db, svc = await retag_setup(tmp_path, {5: ok, 6: wrong})
+        try:
+            await svc.retag_all_once()
+            assert await db.get_meta(m.TAGS_VERSION_KEY) == m.TAGS_VERSION
+            wrong.applied_tags = []          # would be retagged again if it ran
+            await svc.retag_all_once()
+        finally:
+            await db.close()
+        return ok, wrong
+    ok, wrong = asyncio.run(go())
+    assert ok.edits == [] and len(wrong.edits) == 2

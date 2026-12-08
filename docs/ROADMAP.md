@@ -369,7 +369,7 @@ Owner (2026-11-20): `#watch-log` pick line says who nominated it, not "won 1–0
 ## Board buttons (built 2026-11-20; see STATUS.md)
 Owner (2026-11-20): "My nomination" → "Nominate", to the left of "Vote", so they're in order and consistent.
 
-## Phase 27: one `#movies` forum, no spoiler features (built 2026-12-08, not deployed; see STATUS.md)
+## Phase 27: one `#movies` forum, no spoiler features (live 2026-12-08; see STATUS.md)
 Owner: merge `#pre-watch` and `#post-watch`, drop every spoiler feature, delete `#pre-watch`, rename `#post-watch` → `#movies` in 🎬 Film Buffs, move `#letterboxd-feed` and `#ideas` to 🔧 Admin. Decided with the owner: drop the decade tags (19 of 20 tags); `#letterboxd-feed` and `#ideas` admins only.
 
 ## Phase 26: reminder cleanup, #watch-log placement, group #watch-log, OSU/Canton (built 2026-11-20; see STATUS.md)

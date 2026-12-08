@@ -20,6 +20,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+ARCHIVED_THREAD = 50083
+# Bump to re-check every post's tags once at startup (2: Phase 27 posts the
+# card rebuild couldn't retag because their cached thread was stale).
+TAGS_VERSION = "2"
+TAGS_VERSION_KEY = "tags_version"
+
 EMBED_COLOR = 0xE5A00D
 # Fields older cards carry that are dropped on refresh: the pre-3R spoiler line,
 # the pre-Phase 18 `pitch:`, and the no-spoilers reminder that linked the
@@ -171,26 +177,53 @@ class MovieService:
                      thread.id, movie.id, movie.display, source)
             return thread, True
 
-    async def retag(self, tmdb_id: int, *, keep_archived: bool = False) -> None:
+    async def retag(self, tmdb_id: int, *, keep_archived: bool = False) -> bool:
         """Re-apply tags from the DB row (after a status or flag change, or a
-        Letterboxd review being posted or removed)."""
+        Letterboxd review being posted or removed). True if the tags changed."""
         row = await self.bot.db.get_movie(tmdb_id)
         thread = await self.find_post(tmdb_id)
         if row is None or thread is None:
-            return
+            return False
         tags = self.applied_tags(row["status"], json.loads(row["flags"]),
                                  json.loads(row["genre_tags"]),
                                  await self.bot.db.has_posted_review(tmdb_id))
         if {t.id for t in tags} == {t.id for t in thread.applied_tags}:
-            return
+            return False
         # Archived posts must be un-archived in the same edit, or Discord refuses it.
         was_archived = thread.archived
         extra = {"archived": False} if was_archived else {}
-        await thread.edit(applied_tags=tags, reason="Movie tags", **extra)
+        try:
+            await thread.edit(applied_tags=tags, reason="Movie tags", **extra)
+        except discord.HTTPException as e:
+            # The cached thread can be stale: update_card may have just re-archived
+            # it (live 2026-12-08: 400 50083 "Thread is archived"). Un-archive and retry.
+            if e.code != ARCHIVED_THREAD or was_archived:
+                raise
+            was_archived = True
+            await thread.edit(applied_tags=tags, archived=False, reason="Movie tags")
         if was_archived and keep_archived:
             # Bulk refreshes would otherwise un-archive every post at once
             # (active-thread cap, DISCORD_NOTES).
             await thread.edit(archived=True, reason="Movie tags updated")
+        return True
+
+    async def retag_all_once(self) -> None:
+        """One-off per TAGS_VERSION bump: re-apply every post's tags (only the
+        posts whose tags are wrong get edited)."""
+        if await self.bot.db.get_meta(TAGS_VERSION_KEY) == TAGS_VERSION:
+            return
+        rows = await self.bot.db.all_movies()
+        fixed = 0
+        for row in rows:
+            try:
+                if await self.retag(row["tmdb_id"], keep_archived=True):
+                    fixed += 1
+                    await asyncio.sleep(1)
+            except discord.HTTPException:
+                log.exception("Could not retag TMDB %s", row["tmdb_id"])
+                return          # version not stored: tried again at the next start
+        await self.bot.db.set_meta(TAGS_VERSION_KEY, TAGS_VERSION)
+        log.info("Retagged %d of %d movie post(s)", fixed, len(rows))
 
     async def update_card(self, tmdb_id: int) -> None:
         """Re-render the info card: added by, where to watch (drops the old
