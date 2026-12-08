@@ -635,7 +635,7 @@ class WeeklyService(RankedTrack):
         log.info("Rewrote %d #watch-log line(s) in the current wording", n)
         return n
 
-    async def refresh_event(self, row) -> None:
+    async def refresh_event(self, row) -> bool | None:
         guild = self.bot.get_guild(self.bot.config.guild_id)
         movie = await self.bot.db.get_movie(row["winner_tmdb_id"])
         if guild is None or movie is None:
@@ -648,8 +648,25 @@ class WeeklyService(RankedTrack):
             return
         winner = {"tmdb_id": movie["tmdb_id"], "title": display(movie),
                   "thread_id": movie["thread_id"]}
-        await event.edit(description=truncate(await self.event_description(winner), 1000),
+        desc = truncate(await self.event_description(winner), 1000)
+        url = f"https://discord.com/channels/{guild.id}/{movie['thread_id']}"
+        if event.description == desc and event.location == url:
+            return False
+        # discord.py wants end_time with an external event's location; keep the current one.
+        await event.edit(description=desc, location=url, end_time=event.end_time,
                          reason="Event text update")
+        return True
+
+    async def refresh_events(self) -> int:
+        """Every start: point a scheduled or running weekly event (description and
+        location) at its movie's current #movies post. Only wrong ones are edited."""
+        n = 0
+        for row in await self.bot.db.weeks_in_state("picked"):
+            if row["event_id"] and row["winner_tmdb_id"]:
+                n += bool(await self._safe(self.refresh_event(row), "refresh event link"))
+        if n:
+            log.info("Pointed %d weekly event(s) at their #movies post", n)
+        return n
 
     async def strike_log(self, row, why: str) -> None:
         """A pick was replaced or cleared: cross out its #watch-log line."""

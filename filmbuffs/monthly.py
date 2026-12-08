@@ -349,17 +349,43 @@ class GroupVoteService(RankedTrack):
         start = start or s.discussion
         if guild is None or vc is None or start <= now + timedelta(minutes=5):
             return None
-        url = f"https://discord.com/channels/{guild.id}/{winner['thread_id']}"
         return await guild.create_scheduled_event(
             name=truncate(f"🌙 {self.group.name} movie discussion: {winner['title']}", 100),
             start_time=start,
             end_time=start + timedelta(minutes=self.group.discussion_minutes),
             channel=vc, entity_type=discord.EntityType.voice,
             privacy_level=discord.PrivacyLevel.guild_only,
-            description=truncate(f"{self.group.name}'s movie for {month_name(month)}: "
-                                 f"{winner['title']}. Watch it any time in {s.month:%B}, then "
-                                 f"come talk about it. Spoilers welcome. Post: {url}", 1000),
+            description=self.event_description(month, winner),
             reason=f"{self.group.name} monthly movie")
+
+    def event_description(self, month: str, winner: dict) -> str:
+        url = f"https://discord.com/channels/{self.cfg.guild_id}/{winner['thread_id']}"
+        return truncate(f"{self.group.name}'s movie for {month_name(month)}: "
+                        f"{winner['title']}. Watch it any time in {self.sched(month).month:%B}, "
+                        f"then come talk about it. Spoilers welcome. Post: {url}", 1000)
+
+    async def refresh_events(self) -> int:
+        """Every start: a scheduled or running discussion event's text names its
+        movie's current #movies post. Only wrong ones are edited."""
+        n = 0
+        for row in await self.bot.db.months_in_state(self.grp, "picked"):
+            if not (row["event_id"] and row["winner_tmdb_id"]):
+                continue
+            event = await self._event(row["event_id"])
+            movie = await self.bot.db.get_movie(row["winner_tmdb_id"])
+            if (event is None or movie is None or event.status not in
+                    (discord.EventStatus.scheduled, discord.EventStatus.active)):
+                continue
+            winner = {"tmdb_id": movie["tmdb_id"], "title": display(movie),
+                      "thread_id": movie["thread_id"]}
+            desc = self.event_description(row["month"], winner)
+            if event.description != desc:
+                n += bool(await self._safe(event.edit(description=desc,
+                                                      reason="Event text update"),
+                                           "refresh event link"))
+        if n:
+            log.info("%s: pointed %d discussion event(s) at their #movies post", self.grp, n)
+        return n
 
     async def end_month(self, row, now: datetime) -> None:
         await self.bot.db.update_month(self.grp, row["month"], state="done", ended_at=utcnow())
@@ -429,6 +455,7 @@ class GroupVoteService(RankedTrack):
             if event is not None:      # keep its time (an admin may have moved it)
                 event = await self._safe(event.edit(
                     name=truncate(f"🌙 {g} movie discussion: {winner['title']}", 100),
+                    description=self.event_description(month, winner),
                     reason="Monthly pick changed by an admin"), "edit event")
             else:
                 event = await self._safe(self.create_event(month, winner, now), "create event")

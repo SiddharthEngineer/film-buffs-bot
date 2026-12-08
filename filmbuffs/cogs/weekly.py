@@ -165,6 +165,11 @@ class Weekly(commands.Cog):
             await self.bot.weekly.refresh_log()
         except Exception:
             log.exception("Rewriting #watch-log lines failed")
+        for svc in (self.bot.weekly, *self.bot.group_votes.values()):
+            try:
+                await svc.refresh_events()
+            except Exception:
+                log.exception("Refreshing event links failed")
 
     def _context(self, interaction: discord.Interaction):
         """(pool, group vote or None, error) for the channel the command was used in."""
