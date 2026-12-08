@@ -246,3 +246,22 @@ def test_group_vote_is_described_as_independent():
     from filmbuffs.info import info_sections
     text = info_sections(str, str, 15, ["OSU"])[1][1]
     assert "completely separate from the weekly one" in text
+
+
+def test_retire_category_survives_unknown_channel_type(tmp_path):
+    # Live 2026-12-08: a type-20 channel made fetch_channels raise InvalidData.
+    import discord
+    g = Guild()
+    cat = Category(1, "🍿 Movies", g)
+    gen = Text(2, "general", 9)
+    r, guild, state = reconciler(tmp_path, [{"key": "category:movies", "name": "🍿 Movies"}],
+                                 {"category:movies": cat, "channel:general": gen})
+    g.chans = guild.chans
+
+    async def boom():
+        raise discord.InvalidData("Unknown channel type 20")
+    guild.fetch_channels = boom
+    guild.channels = [c for c in guild.chans.values()]
+    asyncio.run(r.plan_retire_managed())
+    asyncio.run(r.changes[0].run())
+    assert cat.deleted and state.get("category:movies") is None

@@ -663,14 +663,17 @@ class Reconciler:
                 payload += [{"id": c.id, "position": i} for i, c in enumerate(flat)]
         return payload, desc
 
+    async def all_channels(self) -> list:
+        try:
+            return await self.guild.fetch_channels()
+        except discord.InvalidData:
+            # A channel type discord.py doesn't know (live since 2026-11-20: type 20,
+            # "server-hub") breaks fetch_channels; the gateway cache skips it.
+            return list(self.guild.channels)
+
     def plan_positions(self) -> None:
         async def run():
-            try:
-                channels = await self.guild.fetch_channels()
-            except discord.InvalidData:
-                # A channel type discord.py doesn't know (live 2026-11-20: type 20,
-                # "server-hub") breaks fetch_channels; the gateway cache skips it.
-                channels = list(self.guild.channels)
+            channels = await self.all_channels()
             payload, _ = self.desired_positions(channels)
             if payload:
                 await self.guild._state.http.bulk_channel_update(
@@ -901,7 +904,7 @@ class Reconciler:
             async def run(cid=obj.id):
                 fresh = await self.guild.fetch_channel(cid)
                 if isinstance(fresh, discord.CategoryChannel):
-                    children = [c for c in await self.guild.fetch_channels()
+                    children = [c for c in await self.all_channels()
                                 if getattr(c, "category_id", None) == cid]
                     if children:
                         raise RuntimeError(f"category still holds {[c.name for c in children]}")
@@ -951,7 +954,7 @@ class Reconciler:
             async def run(cid=obj.id, key=r["key"]):
                 fresh = await self.guild.fetch_channel(cid)
                 if isinstance(fresh, discord.CategoryChannel):
-                    children = [c for c in await self.guild.fetch_channels()
+                    children = [c for c in await self.all_channels()
                                 if getattr(c, "category_id", None) == cid]
                     if children:
                         raise RuntimeError(f"category still holds {[c.name for c in children]}")
